@@ -1,26 +1,9 @@
--- =============================================================================
--- KoDes Retail | Phase 2: Database implementation (DDL)
--- File    : schema.sql
--- Target  : MySQL 8.0.16+ (check constraints are enforced from 8.0.16)
---           also tested on MariaDB 10.11; every feature used exists from
---           MariaDB 10.2, so XAMPP's MariaDB 10.4 should run it as well
--- Run     : mysql -u root -p < sql/schema.sql
--- Note    : This script drops and recreates the kodes_retail database
--- =============================================================================
-
 DROP DATABASE IF EXISTS kodes_retail;
 CREATE DATABASE kodes_retail
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
 USE kodes_retail;
 
--- -----------------------------------------------------------------------------
--- countries: lookup table, one row per country label.
--- Replaces the free-text Country column so a country is stored (and renamed) once.
--- is_country = FALSE for the 4 source labels that do not name one country
--- ('Unspecified', 'European Community', 'Channel Islands', 'West Indies'):
--- they stay for revenue reports, but are not counted as countries (query 5).
--- -----------------------------------------------------------------------------
 CREATE TABLE countries (
     country_id    SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT,
     country_name  VARCHAR(60)       NOT NULL,
@@ -31,13 +14,6 @@ CREATE TABLE countries (
     CONSTRAINT chk_countries_name CHECK (CHAR_LENGTH(TRIM(country_name)) > 0)
 ) ENGINE = InnoDB;
 
--- -----------------------------------------------------------------------------
--- customers: CustomerID -> Country (3NF: country moved out of the invoice).
--- customer_id keeps the original IDs (12346-18287). IDs 1-15 are guest accounts
--- (one per country) for sales recorded without a customer ID. New customers
--- continue from the auto_increment counter (18288+).
--- email/phone are new attributes for contact info (unknown for imported rows).
--- -----------------------------------------------------------------------------
 CREATE TABLE customers (
     customer_id  INT UNSIGNED      NOT NULL AUTO_INCREMENT,
     country_id   SMALLINT UNSIGNED NOT NULL,
@@ -49,20 +25,12 @@ CREATE TABLE customers (
     CONSTRAINT uq_customers_email UNIQUE (email),
     CONSTRAINT fk_customers_country FOREIGN KEY (country_id)
         REFERENCES countries (country_id)
-        ON UPDATE CASCADE      -- A re-numbered country follows automatically
-        ON DELETE RESTRICT,    -- Cannot delete a country that still has customers
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
     CONSTRAINT chk_customers_email CHECK (email IS NULL OR email LIKE '%_@_%._%'),
     CONSTRAINT chk_customers_phone CHECK (phone IS NULL OR phone REGEXP '^[+]?[0-9 ()-]{6,20}$')
 ) ENGINE = InnoDB;
 
--- -----------------------------------------------------------------------------
--- products: StockCode -> Description (3NF: description moved out of the line).
--- unit_price is the current list price (what query 1 updates). The price paid
--- on each sale stays in invoice_lines.unit_price, because the same product was
--- sold at many different prices (StockCode does not determine Price).
--- is_stock_item = FALSE for postage, carriage, manual, discount, samples,
--- bank charges, pads and gift vouchers: billable codes with no physical stock.
--- -----------------------------------------------------------------------------
 CREATE TABLE products (
     stock_code     VARCHAR(20)   NOT NULL,
     description    VARCHAR(255)  NOT NULL,
@@ -74,12 +42,6 @@ CREATE TABLE products (
     CONSTRAINT chk_products_description CHECK (CHAR_LENGTH(TRIM(description)) > 0)
 ) ENGINE = InnoDB;
 
--- -----------------------------------------------------------------------------
--- inventory: new table (1:0..1 with products) holding stock levels for physical
--- items only. Kept apart from products so the busy stock counter is updated
--- without touching the catalogue, and so a warehouse column can be added later.
--- Maintained automatically by the triggers in advanced.sql.
--- -----------------------------------------------------------------------------
 CREATE TABLE inventory (
     stock_code        VARCHAR(20) NOT NULL,
     quantity_on_hand  INT         NOT NULL DEFAULT 0,
@@ -90,23 +52,12 @@ CREATE TABLE inventory (
     CONSTRAINT pk_inventory PRIMARY KEY (stock_code),
     CONSTRAINT fk_inventory_product FOREIGN KEY (stock_code)
         REFERENCES products (stock_code)
-        ON UPDATE CASCADE      -- Renamed stock code follows automatically
-        ON DELETE CASCADE,     -- A stock row means nothing without its product
-    CONSTRAINT chk_inventory_qty     CHECK (quantity_on_hand >= 0),  -- No overselling
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+    CONSTRAINT chk_inventory_qty     CHECK (quantity_on_hand >= 0),
     CONSTRAINT chk_inventory_reorder CHECK (reorder_level >= 0)
 ) ENGINE = InnoDB;
 
--- -----------------------------------------------------------------------------
--- invoices: Invoice -> InvoiceDate, CustomerID (2NF: header split from lines).
--- invoice_type: 'Sale' for normal invoices, 'Return' for the source's
---   C-prefixed credit notes (negative quantities).
--- status: 'Completed' or 'Cancelled'. Cancelling never deletes the invoice or
---   its lines (audit trail); cancelled_at records when it happened.
---   status is the order's state and cancelled_at the audit time of one event;
---   today they move together (a check keeps them consistent), but the status
---   list is meant to grow (e.g. 'Pending', 'Shipped') without new date columns.
--- type/status use a binary collation so only the exact spellings are accepted.
--- -----------------------------------------------------------------------------
 CREATE TABLE invoices (
     invoice_no    VARCHAR(10)  NOT NULL,
     customer_id   INT UNSIGNED NOT NULL,
@@ -118,24 +69,16 @@ CREATE TABLE invoices (
     CONSTRAINT pk_invoices PRIMARY KEY (invoice_no),
     CONSTRAINT fk_invoices_customer FOREIGN KEY (customer_id)
         REFERENCES customers (customer_id)
-        ON UPDATE CASCADE      -- Merged/re-numbered customer follows automatically
-        ON DELETE RESTRICT,    -- Sales history protects the customer row
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
     CONSTRAINT chk_invoices_type   CHECK (invoice_type IN ('Sale', 'Return')),
     CONSTRAINT chk_invoices_status CHECK (status IN ('Completed', 'Cancelled')),
-    -- cancelled_at is filled exactly when the invoice is cancelled
     CONSTRAINT chk_invoices_cancelled_at CHECK ((status = 'Cancelled') = (cancelled_at IS NOT NULL)),
     CONSTRAINT chk_invoices_cancel_order CHECK (cancelled_at IS NULL OR cancelled_at >= invoice_date)
 ) ENGINE = InnoDB;
 
 CREATE INDEX idx_invoices_date ON invoices (invoice_date);
 
--- -----------------------------------------------------------------------------
--- invoice_lines: (invoice_no, line_no) -> stock_code, quantity, unit_price.
--- line_no is needed because the same product can appear on one invoice more
--- than once at different prices, so (invoice_no, stock_code) is not unique.
--- quantity > 0 is a sale, quantity < 0 is a return (credit note line).
--- unit_price has 3 decimals because the source has prices like 0.001.
--- -----------------------------------------------------------------------------
 CREATE TABLE invoice_lines (
     invoice_no  VARCHAR(10)       NOT NULL,
     line_no     SMALLINT UNSIGNED NOT NULL,
@@ -146,13 +89,12 @@ CREATE TABLE invoice_lines (
     CONSTRAINT pk_invoice_lines PRIMARY KEY (invoice_no, line_no),
     CONSTRAINT fk_lines_invoice FOREIGN KEY (invoice_no)
         REFERENCES invoices (invoice_no)
-        ON UPDATE CASCADE      -- Lines follow a corrected invoice number
-        ON DELETE RESTRICT,    -- An invoice with lines cannot be deleted: cancel it
-                               -- instead, so the audit trail and the stock stay right
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
     CONSTRAINT fk_lines_product FOREIGN KEY (stock_code)
         REFERENCES products (stock_code)
-        ON UPDATE CASCADE      -- Lines follow a renamed stock code
-        ON DELETE RESTRICT,    -- A product with sales history cannot be deleted
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
     CONSTRAINT chk_lines_line_no  CHECK (line_no >= 1),
     CONSTRAINT chk_lines_quantity CHECK (quantity <> 0),
     CONSTRAINT chk_lines_price    CHECK (unit_price >= 0)
