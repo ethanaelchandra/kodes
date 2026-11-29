@@ -1,6 +1,8 @@
 USE kodes_retail;
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
+ANALYZE TABLE countries, customers, products, inventory, invoices, invoice_lines;
+
 SELECT COUNT(*)        AS products_below_5,
        MIN(unit_price) AS lowest_price,
        MAX(unit_price) AS highest_price
