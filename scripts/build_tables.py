@@ -5,7 +5,7 @@ Reads data/clean/online_retail_clean.csv.gz (made by scripts/clean_data.py) and
 first checks that it is ready for the database: the columns, no blank cells, the
 key (Invoice, LineNo), the functional dependencies, the quantity signs and the
 prices. If anything is wrong it lists the problems and stops without writing.
-Then it writes one CSV per table for sql/load_data.sql:
+Then it writes one CSV per table for the import at the end of sql/schema.sql:
 
     data/clean/{countries,customers,products,inventory,invoices,invoice_lines}.csv
 
