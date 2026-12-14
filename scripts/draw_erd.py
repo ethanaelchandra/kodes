@@ -81,7 +81,7 @@ H = y_of[1] + row_h[1] + MARGIN
 svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.0f}" height="{H:.0f}" viewBox="0 0 {W:.0f} {H:.0f}" '
        f'font-family="Helvetica, Arial, sans-serif" font-size="12.5">',
        '<style>.h{font-size:14px;fill:#222}.t{fill:#555}.n{fill:#111}.k{fill:#1d4ed8}.o{fill:#666}'
-       '.l{fill:#444;font-size:12px}.b{fill:#fff;stroke:#8a8a8a}.hd{fill:#ececec;stroke:#8a8a8a}'
+       '.b{fill:#fff;stroke:#8a8a8a}.hd{fill:#ececec;stroke:#8a8a8a}'
        '.s{fill:#f6f6f6}.g{stroke:#d4d4d4}.r{stroke:#555;stroke-width:1.2;fill:none}</style>',
        f'<rect width="{W:.0f}" height="{H:.0f}" fill="#fff"/>']
 
@@ -105,14 +105,14 @@ for t, rows in TABLES.items():
                 svg.append(f'<text class="{cls}" x="{cx + PAD:.1f}" y="{ry + 16:.1f}">{escape(val)}</text>')
             cx += cw[j]
 
-# Relationships: (parent, child, parent end, child end, label)
+# Relationships: (parent, child, parent end, child end)
 #   one = exactly one (||), many0 = zero or many (o<), many1 = one or many (|<), one0 = zero or one (o|)
 RELS = [
-    ("countries", "customers", "one", "many0", "is home of"),
-    ("customers", "invoices", "one", "many0", "places"),
-    ("invoices", "invoice_lines", "one", "many1", "contains"),
-    ("products", "invoice_lines", "one", "many0", "is sold on"),
-    ("products", "inventory", "one", "one0", "is stocked as"),
+    ("countries", "customers", "one", "many0"),
+    ("customers", "invoices", "one", "many0"),
+    ("invoices", "invoice_lines", "one", "many1"),
+    ("products", "invoice_lines", "one", "many0"),
+    ("products", "inventory", "one", "one0"),
 ]
 
 
@@ -142,7 +142,7 @@ def marker(px, py, dx, dy, kind):
     return out
 
 
-for parent, child, pend, cend, text in RELS:
+for parent, child, pend, cend in RELS:
     (px, py), (cx_, cy_) = pos[parent], pos[child]
     pw, ph, cw_, ch = box_w[parent], box_h[parent], box_w[child], box_h[child]
     if abs(py - cy_) < 1:  # Same row: horizontal line between facing edges
@@ -151,16 +151,12 @@ for parent, child, pend, cend, text in RELS:
             a, b, da, db = (px + pw, y), (cx_, y), (1, 0), (-1, 0)
         else:
             a, b, da, db = (px, y), (cx_ + cw_, y), (-1, 0), (1, 0)
-        lx, ly = (a[0] + b[0]) / 2, y - 7
-        anchor = "middle"
     else:  # Same column: vertical line
         x = px + pw / 2
         a, b, da, db = (x, py + ph), (x, cy_), (0, 1), (0, -1)
-        lx, ly, anchor = x + 10, (a[1] + b[1]) / 2 + 4, "start"
     svg.append(f'<line class="r" x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}"/>')
     svg += marker(a[0], a[1], da[0], da[1], pend)
     svg += marker(b[0], b[1], db[0], db[1], cend)
-    svg.append(f'<text class="l" x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anchor}">{text}</text>')
 
 svg.append(f'<text class="o" x="{MARGIN}" y="{MARGIN + 2}" font-size="12">kodes_retail · Crow\'s foot ERD · '
            f'PK primary key, FK foreign key, UK unique</text>')
