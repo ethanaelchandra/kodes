@@ -1,5 +1,7 @@
 KoDes Retail · Relational database overhaul
 
+Database Technology (COMP6799001) · Assurance of Learning project · Group 2, LB02
+
 Database course project. The single CSV export of KoDes Retail (1,067,371 transaction lines, December 2009 to December 2011) is profiled, cleaned, normalized to 3NF and rebuilt as a MySQL 8 database with constraints, five business queries, inventory triggers and a stored procedure.
 
 Full documentation (case, anomalies and functional dependencies, UNF to 3NF step by step, ERD, data cleaning process, query results): https://app.notion.com/p/40687299610c8124acdafc7bbd130ab2
@@ -26,6 +28,7 @@ Supporting files
 - `data/clean/rejected_rows.csv.gz`: every removed row with the rule that removed it
 - `data/clean/cleaning_report.json`, `data/clean/tables_report.json`, `data/profile/profile_report.json`: the counts behind every number in the documentation
 - `docs/results/*.txt`: the output of each script from the last full run
+- `docs/screenshots/*.png`: terminal screenshots of every step running on MySQL 8.0.46 (see Proof of execution below)
 - `run_all.sh`: rebuilds everything from the raw CSV in phase order
 
 Final database. Legend: Rows = rows after import, PK = primary key
@@ -78,5 +81,19 @@ About the backup and the queries
 - `queries.sql` starts with `ANALYZE TABLE`. Right after a restore, MySQL's table statistics still count the tables as empty, and query 5 would pick a slow plan; with fresh statistics the whole script takes a few seconds.
 - `schema.sql` reads the table files in `data/clean/` by relative path, so run it from the repository root with `--local-infile=1`.
 - The test section of `advanced.sql` rolls itself back, so it can be run any number of times.
+
+Proof of execution
+
+On 21 December 2026 every step was run again from a fresh copy of this repository on MySQL 8.0.46, in phase order, and captured in the terminal. The screenshots are in `docs/screenshots/`:
+
+- `01_clean_data_run.png`: `scripts/clean_data.py` on the raw CSV: 1,067,371 rows read, 1,026,947 kept and 40,424 rejected by rules R1 to R4, with rows and revenue reconciled
+- `02_build_tables_run.png`: `scripts/build_tables.py`: every check passes and the table files hold the same revenue as the clean CSV
+- `03_schema_import_run.png`: `source sql/schema.sql` in the mysql client: every LOAD DATA finishes with Skipped: 0 and Warnings: 0, and the row counts and revenue match
+- `04_constraints_check.png`: the 27 constraints MySQL created (6 primary keys, 5 foreign keys, 2 unique and 14 check constraints) and the update and delete rule of each foreign key
+- `05_query1_price_update.png` to `09_query5_cross_selling.png`: the five queries of `sql/queries.sql`, each with its row count and run time
+- `10_triggers_and_procedure.png`: the four triggers and the procedure as installed, and `CALL GetCustomerInvoiceHistory(12346)`
+- `11_trigger_stock_test.png`: the stock test of `sql/advanced.sql`: a sale, a return, a correction and a cancellation, then the rollback
+- `12_rules_reject_bad_data.png`: the guard rails rejecting an oversell, a wrong quantity sign, a zero quantity, a negative correction, the delete of an invoice that has lines and an unknown customer
+- `13_backup_restore.png`: `backup/kodes_retail_backup.sql` restored into an empty server, with the same row counts, revenue, triggers and procedure
 
 Tested on MySQL 8.0.46 and MariaDB 10.11: every script runs on both with the same results, and the backup restores on both. `run_all.sh` removes the definer and the two MySQL-only parts that mysqldump writes (`regexp_like` and the encryption option), which is what makes the backup restore on MariaDB. Every feature used exists from MariaDB 10.2, so XAMPP's MariaDB 10.4 should run it as well.
