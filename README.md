@@ -1,5 +1,7 @@
 KoDes Retail · Relational database overhaul
 
+Database Technology (COMP6799001) · Assurance of Learning project · Group 2, LB02
+
 Database course project. The single CSV export of KoDes Retail (1,067,371 transaction lines, December 2009 to December 2011) is profiled, cleaned, normalized to 3NF and rebuilt as a MySQL 8 database with constraints, five business queries, inventory triggers and a stored procedure.
 
 Full documentation (case, anomalies and functional dependencies, UNF to 3NF step by step, ERD, data cleaning process, query results): https://app.notion.com/p/40687299610c8124acdafc7bbd130ab2
