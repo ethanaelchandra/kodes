@@ -296,7 +296,9 @@ jobs:
           mysql -uroot -e 'CREATE DATABASE restored CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
           mysql -uroot restored < /tmp/clean.sql
           mysql -uroot -t restored -e "$check" > evidence/after.txt
-          diff evidence/before.txt evidence/after.txt
+          normalize() { awk -F '|' '/[.]/ {split($2,a,"[.]");gsub(/ /,"",a[2]);print a[2], $3+0}' "$1"; }
+          diff <(normalize evidence/before.txt) <(normalize evidence/after.txt)
+          report "select table_name,column_name,column_type,is_nullable,column_key from information_schema.columns where table_schema='kodes_retail' order by table_name,ordinal_position;" > evidence/columns.txt
           mysql -uroot -t restored -e "select count(*) as restored_triggers from information_schema.triggers where trigger_schema='restored'; call GetCustomerInvoiceHistory(12346);" > evidence/restore.txt
           for f in schema keys advanced queries before after restore; do
             echo "RESULT-$f"
