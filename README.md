@@ -1,58 +1,61 @@
-KoDes Retail · Relational database overhaul
+# KoDes Retail · Sales and inventory database
 
 Database Technology (COMP6799001) · Assurance of Learning project · Group 2, LB02
 
-KoDes Retail keeps every transaction in one CSV export: 1,067,371 lines from December 2009 to December 2011. This repository profiles and cleans that file, normalizes it to 3NF and rebuilds it as a MySQL 8 database with constraints, five business queries, inventory triggers and a stored procedure.
+Invoice 492581 lists product `85123A` twice. The customer bought 12 units at £2.95 each and 32 at £2.55 each. The two entries add up to £117.00. To preserve both prices, we assigned each line a number within its invoice and kept the price paid on that line. A separate catalogue price can change without affecting old invoices.
 
-Full documentation (case, anomalies and functional dependencies, UNF to 3NF step by step, ERD, data cleaning, query results): https://app.notion.com/p/40687299610c8124acdafc7bbd130ab2
+[Read the project report](https://app.notion.com/p/40687299610c8124acdafc7bbd130ab2) · [View the ERD](docs/erd.svg) · [Browse the screenshots](docs/screenshots/) · [Check the test runs](https://github.com/ethanaelchandra/kodes/actions/workflows/verify.yml)
 
-Deliverables
+## Project files
 
-- `sql/schema.sql`: phase 2, every CREATE TABLE statement with its keys, ON DELETE and ON UPDATE actions, NOT NULL, UNIQUE, CHECK and DEFAULT constraints, then the import of the full cleaned dataset
-- `sql/queries.sql`: phase 3, the five business scenarios in order (price update, order cancellation, sales per country, VIP customers, products for Germany)
-- `sql/advanced.sql`: phase 4, the inventory triggers and the stored procedure `GetCustomerInvoiceHistory`, followed by a demonstration that rolls itself back
-- `backup/kodes_retail_backup.sql`: the full database exported to a .sql file (schema, all data, triggers, procedure), taken before `queries.sql` changes anything
-- `backup/kodes_retail_backup.sql.gz`: the same backup gzipped, for upload limits such as phpMyAdmin's
-- `docs/erd.png`, `docs/erd.svg`: the crow's foot ERD, drawn from `schema.sql`
+| Phase | Deliverable | Contents |
+| --- | --- | --- |
+| 1. Analysis and design | [Normalization examples](docs/normalization_samples.md) and [ERD](docs/erd.png) | Three invoices from UNF to 3NF and the final six tables |
+| 2. Implementation | [schema.sql](sql/schema.sql) | Tables, constraints, indexes and full CSV import |
+| 3. Transactions and queries | [queries.sql](sql/queries.sql) | Price update, cancellation, country revenue, customer spending and products for Germany |
+| 4. Automation | [advanced.sql](sql/advanced.sql) | Four inventory triggers, customer history procedure and tests that roll back |
 
-The database
+The [SQL backup](backup/kodes_retail_backup.sql) and its [gzip copy](backup/kodes_retail_backup.sql.gz) contain the imported data, triggers and procedure. Both capture the database before the price update and cancellation.
 
-| Table | Rows | Primary key |
-|---|---|---|
-| countries | 43 | country_id |
-| customers | 5,924 | customer_id |
-| products | 4,753 | stock_code |
-| inventory | 4,737 | stock_code |
-| invoices | 48,235 | invoice_no |
-| invoice_lines | 1,026,947 | invoice_no, line_no |
+## Run the project
 
-- 1,026,947 raw rows are imported and 40,424 are rejected with a recorded reason, which adds up to the 1,067,371 rows of the CSV.
-- customers holds 5,923 registered customers and one guest account for the 3,455 invoices without a customer ID.
-- Country belongs to the invoice, because 13 customers appear under two countries.
+Use an isolated server and run commands from the repository root. The schema, full rebuild and restore test drop and recreate `kodes_retail`. Import the backup into an empty instance to avoid conflicts with existing objects. The rebuild also enables `local_infile` globally and replaces generated files in the working copy.
 
-How to run
+### Restore the supplied database
 
-Use a disposable MySQL server: the schema and the backup both replace the `kodes_retail` database.
+Choose one format. On Linux, you can check both downloaded files first with `sha256sum -c backup/SHA256SUMS`.
 
-Option A, restore the backup (fastest):
-
-```
+```sh
 mysql -u root -p < backup/kodes_retail_backup.sql
 ```
 
-In phpMyAdmin (XAMPP), import `backup/kodes_retail_backup.sql.gz` from the Import tab of the server's home page.
+For the compressed copy, run `gzip -dc backup/kodes_retail_backup.sql.gz | mysql -u root -p`. The gzip file is also available for clients with an upload limit.
 
-Option B, rebuild everything from the raw CSV (Python 3 with pandas, MySQL 8.0 with mysql and mysqldump, about two minutes):
+A restored database is ready for the five queries.
 
+```sh
+mysql --default-character-set=utf8mb4 -u root -p kodes_retail < sql/queries.sql
 ```
+
+Query 1 raises eligible prices by 8%. Query 2 cancels invoice `581587`. Start with a clean restore before repeating them. The cancellation time records when the script ran.
+
+### Rebuild from the raw CSV
+
+The automated build uses Bash, Python 3 with pandas, MySQL 8.0 with the `mysql` and `mysqldump` clients, and standard Linux utilities including `gzip` and `sha256sum`. The ERD generator writes SVG and can also render PNG when Playwright and Chromium are available.
+
+```sh
 python3 -m pip install pandas==2.2.3
-./run_all.sh                        # mysql user root, no password
-MYSQL_PWD=yourpassword ./run_all.sh # with a password
+./run_all.sh
 ```
 
-Option C, step by step from the repository root:
+[run_all.sh](run_all.sh) uses the local root account by default. Set `MYSQL_ARGS` to pass different client options. The build profiles the source, prepares the six files and imports them before installing the triggers. This keeps historical sales from reducing the estimated opening stock a second time. It then tests the database, exports and restores both backups, and runs the business queries last.
 
-```
+<details>
+<summary>Run the import and queries one step at a time</summary>
+
+This sequence assumes pandas is installed. It leaves the database in the post-query state and skips the backup and restore tests.
+
+```sh
 python3 scripts/clean_data.py data/raw/online_retail_data.csv.gz
 python3 scripts/build_tables.py data/clean/online_retail_clean.csv.gz
 mysql -u root -p -e "SET GLOBAL local_infile = 1;"
@@ -61,37 +64,47 @@ mysql --default-character-set=utf8mb4 -u root -p kodes_retail < sql/advanced.sql
 mysql --default-character-set=utf8mb4 -u root -p kodes_retail < sql/queries.sql
 ```
 
-- `advanced.sql` runs before `queries.sql`, so the cancellation in query 2 also returns its goods to stock.
-- `queries.sql` changes data on purpose (query 1 raises prices, query 2 cancels invoice 581587). Restore the backup before running it again.
-- `schema.sql` reads the files in `data/clean/` by relative path, so run it from the repository root.
+</details>
 
-Tests
+## What the import preserves
 
-Every push to main rebuilds the database from the raw CSV on MySQL 8.0 and restores both backup files on MySQL 8.0, MariaDB 10.11 (current XAMPP) and MariaDB 10.4 (XAMPP 8.2.12). The three scripts in `tests/` also run by hand:
+The [source CSV](data/raw/online_retail_data.csv.gz) contains 1,067,371 lines from 1 December 2009 to 9 December 2011. The [clean file](data/clean/online_retail_clean.csv.gz) retains 1,026,947 lines. The [rejection log](data/clean/rejected_rows.csv.gz) records a reason for each of the other 40,424. Before the cancellation, the clean CSV and database both total £19,224,458.348 at source precision.
 
+| Table | Rows | Key |
+| --- | ---: | --- |
+| countries | 43 | `country_id` |
+| customers | 5,924 | `customer_id` |
+| products | 4,753 | `stock_code` |
+| inventory | 4,737 | `stock_code` |
+| invoices | 48,235 | `invoice_no` |
+| invoice_lines | 1,026,947 | `invoice_no`, `line_no` |
+
+The country belongs to the invoice. Customer 12652, for example, has both French and German transactions. Keeping the country on each invoice preserves the £97.05 German sale. A single guest record covers 3,455 invoices without a customer ID. These invoices contribute to revenue, while the spending comparison covers the 5,923 registered customers.
+
+Two assumptions affect interpretation. The cleaning script keeps the first occurrence of each exact duplicate, although the export cannot distinguish all repeated purchases from repeated entries. The starting stock is an estimate based on monthly net sales. A physical count is necessary before using these balances for purchasing.
+
+## Verification
+
+The [verification workflow](.github/workflows/verify.yml) checks both backup formats, the inventory rules and the five queries on MySQL 8.0 and MariaDB 10.11 and 10.4. It rebuilds the project from the raw CSV on MySQL and tests a separate CSV import on both MariaDB versions. The MariaDB jobs use server containers with a 1 MB packet limit. They do not exercise the XAMPP or phpMyAdmin interface.
+
+The [recorded results](docs/results/) include the [clean baseline](docs/results/baseline.txt), [27 trigger and constraint checks](docs/results/trigger_tests.txt) and [query output](docs/results/queries_output.txt). To repeat the checks on a disposable server with a configured MySQL client, run the scripts in this order.
+
+```sh
+bash tests/restore.sh mysql -u root
+bash tests/triggers.sh mysql -u root
+bash tests/queries.sh mysql -u root
 ```
-export MYSQL_PWD=yourpassword
-bash tests/restore.sh mysql -u root    # restores both files and compares them with the build
-bash tests/triggers.sh mysql -u root   # 27 checks on the triggers and constraints, rolled back
-bash tests/queries.sh mysql -u root    # compares the five queries with docs/results/
-```
 
-Other files
+<details>
+<summary>Trace a result back to the source files</summary>
 
-- `scripts/profile_data.py`: counts the anomalies and tests the functional dependencies in the raw CSV
-- `scripts/clean_data.py`: step 1, applies the cleaning rules and writes the clean CSV
-- `scripts/build_tables.py`: step 2, checks the clean CSV and splits it into the six table files
-- `scripts/normalization_samples.py`: builds the UNF, 1NF, 2NF and 3NF example tables of the documentation
-- `scripts/draw_erd.py`: draws the ERD
-- `data/raw/online_retail_data.csv.gz`: the CSV as provided, gzipped
-- `data/clean/online_retail_clean.csv.gz`: the clean CSV, gzipped: the 8 raw columns plus `LineNo` and `IsGuest`
-- `data/clean/*.csv`: one file per table, ready for import
-- `data/clean/rejected_rows.csv.gz`: every removed row with the rule that removed it
-- `data/clean/*.json`, `data/profile/profile_report.json`: the counts behind the documentation
-- `docs/results/`: the output of every script and test
-- `docs/screenshots/`: terminal screenshots of every step
-- `run_all.sh`: rebuilds, tests and exports everything in order
+- [profile_data.py](scripts/profile_data.py) checks the raw file for anomalies and functional dependencies. See the [source profile](data/profile/profile_report.json).
+- [clean_data.py](scripts/clean_data.py) applies the removal and correction rules. See the [cleaning report](data/clean/cleaning_report.json).
+- [build_tables.py](scripts/build_tables.py) validates the cleaned rows and writes [one CSV per table](data/clean/). The [table report](data/clean/tables_report.json) reconciles revenue.
+- [normalization_samples.py](scripts/normalization_samples.py) produces the worked examples. [draw_erd.py](scripts/draw_erd.py) reads the schema to draw the ERD.
 
-Data source
+</details>
 
-The CSV is the public Online Retail II dataset: Chen, D. (2012). Online Retail II [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5CG6D. It is licensed under CC BY 4.0. Our cleaned copies change the data as described in the documentation. Prices are in pounds sterling.
+## Data source
+
+Chen, D. (2012). [Online Retail II](https://doi.org/10.24432/C5CG6D) [Dataset]. UCI Machine Learning Repository. The source is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Phase 2 of the report documents the cleaning and restructuring of the supplied export.
