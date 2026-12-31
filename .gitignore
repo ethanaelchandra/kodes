@@ -1,0 +1,5 @@
+# The uncompressed raw CSV is 95 MB; the repository keeps the gzipped copy instead
+data/raw/online_retail_data.csv
+__pycache__/
+*.pyc
+.DS_Store

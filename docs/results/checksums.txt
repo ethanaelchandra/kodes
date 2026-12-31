@@ -1,0 +1,6 @@
+kodes_retail.countries	2942941691
+kodes_retail.customers	3908603404
+kodes_retail.products	3173864793
+kodes_retail.inventory	2665225119
+kodes_retail.invoices	957604007
+kodes_retail.invoice_lines	2114647091

@@ -1,0 +1,310 @@
+{
+  "summary": {
+    "raw_rows": 1067371,
+    "raw_invoices": 53628,
+    "raw_revenue": "19287250.568",
+    "kept_rows": 1026947,
+    "rejected_rows": 40424,
+    "kept_plus_rejected_equals_raw": true,
+    "kept_invoices": 48235,
+    "kept_revenue": "19224458.348",
+    "clean_csv": "data/clean/online_retail_clean.csv.gz",
+    "clean_columns": [
+      "Invoice",
+      "LineNo",
+      "StockCode",
+      "Description",
+      "Quantity",
+      "InvoiceDate",
+      "Price",
+      "Customer ID",
+      "Country",
+      "IsGuest"
+    ],
+    "registered_customers": 5923,
+    "guest_invoices": 3455,
+    "stock_codes": 4753,
+    "countries": 43,
+    "zero_price_lines_kept": 68,
+    "lines_identical_except_line_no": 8
+  },
+  "removal_rules": [
+    {
+      "step": "r1",
+      "rule": "exact duplicate of an earlier row",
+      "rows_removed": 34335,
+      "rows_remaining": 1033036,
+      "examples": [
+        {
+          "Invoice": "489517",
+          "StockCode": "21912",
+          "Description": "VINTAGE SNAKES & LADDERS",
+          "Quantity": "1",
+          "InvoiceDate": "2009-12-01 11:34:00",
+          "Price": "3.75",
+          "Customer ID": "16329.0",
+          "Country": "United Kingdom"
+        },
+        {
+          "Invoice": "489517",
+          "StockCode": "22130",
+          "Description": "PARTY CONE CHRISTMAS DECORATION ",
+          "Quantity": "6",
+          "InvoiceDate": "2009-12-01 11:34:00",
+          "Price": "0.85",
+          "Customer ID": "16329.0",
+          "Country": "United Kingdom"
+        },
+        {
+          "Invoice": "489517",
+          "StockCode": "22319",
+          "Description": "HAIRCLIPS FORTIES FABRIC ASSORTED",
+          "Quantity": "12",
+          "InvoiceDate": "2009-12-01 11:34:00",
+          "Price": "0.65",
+          "Customer ID": "16329.0",
+          "Country": "United Kingdom"
+        }
+      ]
+    },
+    {
+      "step": "r2",
+      "rule": "internal bookkeeping or test entry, not a customer transaction",
+      "rows_removed": 145,
+      "rows_remaining": 1032891,
+      "examples": [
+        {
+          "Invoice": "491725",
+          "StockCode": "TEST001",
+          "Description": "This is a test product.",
+          "Quantity": "10",
+          "InvoiceDate": "2009-12-14 08:34:00",
+          "Price": "4.5",
+          "Customer ID": "12346.0",
+          "Country": "United Kingdom"
+        },
+        {
+          "Invoice": "491742",
+          "StockCode": "TEST001",
+          "Description": "This is a test product.",
+          "Quantity": "5",
+          "InvoiceDate": "2009-12-14 11:00:00",
+          "Price": "4.5",
+          "Customer ID": "12346.0",
+          "Country": "United Kingdom"
+        },
+        {
+          "Invoice": "491744",
+          "StockCode": "TEST001",
+          "Description": "This is a test product.",
+          "Quantity": "5",
+          "InvoiceDate": "2009-12-14 11:02:00",
+          "Price": "4.5",
+          "Customer ID": "12346.0",
+          "Country": "United Kingdom"
+        }
+      ]
+    },
+    {
+      "step": "r3",
+      "rule": "zero-price line with no customer (stock adjustment or free item)",
+      "rows_removed": 5943,
+      "rows_remaining": 1026948,
+      "examples": [
+        {
+          "Invoice": "489464",
+          "StockCode": "21733",
+          "Description": "85123a mixed",
+          "Quantity": "-96",
+          "InvoiceDate": "2009-12-01 10:52:00",
+          "Price": "0.0",
+          "Customer ID": "",
+          "Country": "United Kingdom"
+        },
+        {
+          "Invoice": "489463",
+          "StockCode": "71477",
+          "Description": "short",
+          "Quantity": "-240",
+          "InvoiceDate": "2009-12-01 10:52:00",
+          "Price": "0.0",
+          "Customer ID": "",
+          "Country": "United Kingdom"
+        },
+        {
+          "Invoice": "489467",
+          "StockCode": "85123A",
+          "Description": "21733 mixed",
+          "Quantity": "-192",
+          "InvoiceDate": "2009-12-01 10:53:00",
+          "Price": "0.0",
+          "Customer ID": "",
+          "Country": "United Kingdom"
+        }
+      ]
+    },
+    {
+      "step": "r4",
+      "rule": "quantity sign does not match the document type",
+      "rows_removed": 1,
+      "rows_remaining": 1026947,
+      "examples": [
+        {
+          "Invoice": "C496350",
+          "StockCode": "M",
+          "Description": "Manual",
+          "Quantity": "1",
+          "InvoiceDate": "2010-02-01 08:24:00",
+          "Price": "373.57",
+          "Customer ID": "",
+          "Country": "United Kingdom"
+        }
+      ]
+    }
+  ],
+  "corrections": [
+    {
+      "fix": "c1",
+      "rule": "stock codes trimmed and upper-cased (e.g. 15056bl -> 15056BL)",
+      "values_changed": 3346
+    },
+    {
+      "fix": "c2",
+      "rule": "descriptions trimmed and repeated spaces collapsed",
+      "values_changed": 240346
+    },
+    {
+      "fix": "c3",
+      "rule": "invoice date set to the earliest timestamp of the invoice",
+      "invoices_changed": 83
+    },
+    {
+      "fix": "c4",
+      "rule": "country labels standardised: EIRE -> Ireland, RSA -> South Africa, USA -> United States",
+      "rows_changed": 18354
+    },
+    {
+      "fix": "c5",
+      "rule": "one country per invoice checked, kept as recorded",
+      "invoices_checked": 48235,
+      "rows_changed": 0,
+      "customers_with_multiple_countries": 12
+    },
+    {
+      "fix": "c6",
+      "rule": "one canonical description per stock code (most frequent, tie: most recent)",
+      "products_changed": 596,
+      "rows_changed": 59045
+    },
+    {
+      "fix": "c7",
+      "rule": "rows without Customer ID assigned to the guest account (id 1)",
+      "rows_changed": 229158,
+      "invoices_changed": 3455
+    }
+  ],
+  "rejected_by_reason": {
+    "exact duplicate of an earlier row": 34335,
+    "zero-price line with no customer (stock adjustment or free item)": 5943,
+    "internal bookkeeping or test entry, not a customer transaction": 145,
+    "quantity sign does not match the document type": 1
+  },
+  "lines_identical_except_line_no": [
+    {
+      "Invoice": "492807",
+      "LineNo": 8,
+      "StockCode": "21813",
+      "Description": "GARLAND WITH STARS AND BELLS",
+      "Quantity": "6",
+      "InvoiceDate": "2009-12-20 12:28:00",
+      "Price": "4.95",
+      "Customer ID": "17211",
+      "Country": "United Kingdom",
+      "IsGuest": 0
+    },
+    {
+      "Invoice": "492807",
+      "LineNo": 28,
+      "StockCode": "21813",
+      "Description": "GARLAND WITH STARS AND BELLS",
+      "Quantity": "6",
+      "InvoiceDate": "2009-12-20 12:28:00",
+      "Price": "4.95",
+      "Customer ID": "17211",
+      "Country": "United Kingdom",
+      "IsGuest": 0
+    },
+    {
+      "Invoice": "554084",
+      "LineNo": 2,
+      "StockCode": "23298",
+      "Description": "SPOTTY BUNTING",
+      "Quantity": "3",
+      "InvoiceDate": "2011-05-22 11:52:00",
+      "Price": "4.95",
+      "Customer ID": "12909",
+      "Country": "United Kingdom",
+      "IsGuest": 0
+    },
+    {
+      "Invoice": "554084",
+      "LineNo": 22,
+      "StockCode": "23298",
+      "Description": "SPOTTY BUNTING",
+      "Quantity": "3",
+      "InvoiceDate": "2011-05-22 11:52:00",
+      "Price": "4.95",
+      "Customer ID": "12909",
+      "Country": "United Kingdom",
+      "IsGuest": 0
+    },
+    {
+      "Invoice": "567183",
+      "LineNo": 105,
+      "StockCode": "22659",
+      "Description": "LUNCH BOX I LOVE LONDON",
+      "Quantity": "2",
+      "InvoiceDate": "2011-09-18 15:32:00",
+      "Price": "1.95",
+      "Customer ID": "14769",
+      "Country": "United Kingdom",
+      "IsGuest": 0
+    },
+    {
+      "Invoice": "567183",
+      "LineNo": 349,
+      "StockCode": "22659",
+      "Description": "LUNCH BOX I LOVE LONDON",
+      "Quantity": "2",
+      "InvoiceDate": "2011-09-18 15:32:00",
+      "Price": "1.95",
+      "Customer ID": "14769",
+      "Country": "United Kingdom",
+      "IsGuest": 0
+    },
+    {
+      "Invoice": "575335",
+      "LineNo": 5,
+      "StockCode": "23203",
+      "Description": "JUMBO BAG VINTAGE DOILY",
+      "Quantity": "300",
+      "InvoiceDate": "2011-11-09 13:56:00",
+      "Price": "1.79",
+      "Customer ID": "12931",
+      "Country": "United Kingdom",
+      "IsGuest": 0
+    },
+    {
+      "Invoice": "575335",
+      "LineNo": 8,
+      "StockCode": "23203",
+      "Description": "JUMBO BAG VINTAGE DOILY",
+      "Quantity": "300",
+      "InvoiceDate": "2011-11-09 13:56:00",
+      "Price": "1.79",
+      "Customer ID": "12931",
+      "Country": "United Kingdom",
+      "IsGuest": 0
+    }
+  ]
+}
