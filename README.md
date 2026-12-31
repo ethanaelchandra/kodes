@@ -26,9 +26,9 @@ Supporting files
 - `data/clean/online_retail_clean.csv.gz`: the clean CSV, gzipped: the raw CSV's 8 columns plus `LineNo` and `IsGuest`, 1,026,947 rows, every correction applied
 - `data/clean/*.csv`: one cleaned CSV per table, ready for import
 - `data/clean/rejected_rows.csv.gz`: every removed row with the rule that removed it
-- `data/clean/cleaning_report.json`, `data/clean/tables_report.json`, `data/profile/profile_report.json`: the counts behind every number in the documentation
-- `docs/results/*.txt`: the output of each script from the last full run
-- `docs/screenshots/*.png`: terminal screenshots of every step running on MySQL 8.0.46 (see Proof of execution below)
+- `data/clean/cleaning_report.json`, `data/clean/tables_report.json`, `data/profile/profile_report.json`: profiling, cleaning and import totals
+- `docs/results/*.txt`: the output of each script from the submission build
+- `docs/history/dec21/`: historical screenshots from the customer-country design. Use the current logs for grading.
 - `run_all.sh`: rebuilds everything from the raw CSV in phase order
 
 Final database. Legend: Rows = rows after import, PK = primary key
@@ -45,7 +45,11 @@ Final database. Legend: Rows = rows after import, PK = primary key
 - 1,026,947 raw rows imported and 40,424 rejected with a recorded reason (= 1,067,371).
 - customers holds 5,923 registered customers and 15 guest accounts (one per country) for sales without a customer ID.
 
+Country belongs to invoices. The cleaning stage checks each invoice for one country and preserves differences between invoices for the same customer. The six CSV files and all three SQL scripts use this model.
+
 How to run
+
+Use an isolated MySQL instance. The schema drops and recreates kodes_retail. Restore only into an empty instance. The build enables local_infile globally, regenerates the tracked outputs and runs the price update and cancellation after taking a clean backup.
 
 Option A, restore the backup (fastest):
 
@@ -53,12 +57,12 @@ Option A, restore the backup (fastest):
 mysql -u root -p < backup/kodes_retail_backup.sql
 ```
 
-Or from the gzipped copy: `gunzip -c backup/kodes_retail_backup.sql.gz | mysql -u root -p`. In phpMyAdmin: open Import and choose the `.sql` file, or the `.sql.gz` file if the `.sql` is over the upload limit.
+Or from the gzipped copy: `gunzip -c backup/kodes_retail_backup.sql.gz | mysql -u root -p`. 
 
-Option B, rebuild everything from the raw CSV (Python 3 with pandas, MySQL 8.0.16 or newer):
+Option B, rebuild everything from the raw CSV (Python 3 with pandas, MySQL 8.0 with mysql and mysqldump):
 
 ```
-pip install pandas
+python3 -m pip install pandas==2.2.3
 ./run_all.sh                        # mysql user root, no password
 MYSQL_PWD=yourpassword ./run_all.sh # with a password
 ```
@@ -76,24 +80,18 @@ mysql --default-character-set=utf8mb4 -u root -p kodes_retail < sql/queries.sql
 
 About the backup and the queries
 
-- The backup is the clean database: taken after the import and `advanced.sql`, just before `queries.sql`. Restoring it and then running `queries.sql` gives the results in `docs/results/queries_output.txt` (only the `cancelled_at` timestamp of query 2 differs, because it records the moment of the run).
+- The backup is the clean database: taken after the import and `advanced.sql`, just before `queries.sql`. Restoring it and then running `queries.sql` gives the results in `docs/results/queries_output.txt` (query 2 records a new cancellation timestamp on each run).
 - `queries.sql` changes data on purpose (query 1 raises prices, query 2 cancels invoice 581587), so restore the backup again before a second run.
-- `queries.sql` starts with `ANALYZE TABLE`. Right after a restore, MySQL's table statistics still count the tables as empty, and query 5 would pick a slow plan; with fresh statistics the whole script takes a few seconds.
+- `queries.sql` refreshes table statistics before running the business queries.
 - `schema.sql` reads the table files in `data/clean/` by relative path, so run it from the repository root with `--local-infile=1`.
-- The test section of `advanced.sql` rolls itself back, so it can be run any number of times.
+- The demonstration in `advanced.sql` rolls back. Run `bash tests/return_edits.sh -u root` on the clean database before the business queries.
 
-Proof of execution
+Execution evidence · 31 December 2026
 
-On 21 December 2026 every step was run again from a fresh copy of this repository on MySQL 8.0.46, in phase order, and captured in the terminal. The screenshots are in `docs/screenshots/`:
+The [full build](https://github.com/ethanaelchandra/kodes/actions/runs/52901545406) rebuilt the database from the raw CSV on MySQL 8.0.46. The [fresh checkout](https://github.com/ethanaelchandra/kodes/actions/runs/52901942866) tested the committed files without modifying the SQL or input data.
 
-- `01_clean_data_run.png`: `scripts/clean_data.py` on the raw CSV: 1,067,371 rows read, 1,026,947 kept and 40,424 rejected by rules R1 to R4, with rows and revenue reconciled
-- `02_build_tables_run.png`: `scripts/build_tables.py`: every check passes and the table files hold the same revenue as the clean CSV
-- `03_schema_import_run.png`: `source sql/schema.sql` in the mysql client: every LOAD DATA finishes with Skipped: 0 and Warnings: 0, and the row counts and revenue match
-- `04_constraints_check.png`: the 27 constraints MySQL created (6 primary keys, 5 foreign keys, 2 unique and 14 check constraints) and the update and delete rule of each foreign key
-- `05_query1_price_update.png` to `09_query5_cross_selling.png`: the five queries of `sql/queries.sql`, each with its row count and run time
-- `10_triggers_and_procedure.png`: the four triggers and the procedure as installed, and `CALL GetCustomerInvoiceHistory(12346)`
-- `11_trigger_stock_test.png`: the stock test of `sql/advanced.sql`: a sale, a return, a correction and a cancellation, then the rollback
-- `12_rules_reject_bad_data.png`: the guard rails rejecting an oversell, a wrong quantity sign, a zero quantity, a negative correction, the delete of an invoice that has lines and an unknown customer
-- `13_backup_restore.png`: `backup/kodes_retail_backup.sql` restored into an empty server, with the same row counts, revenue, triggers and procedure
-
-Tested on MySQL 8.0.46 and MariaDB 10.11: every script runs on both with the same results, and the backup restores on both. `run_all.sh` removes the definer and the two MySQL-only parts that mysqldump writes (`regexp_like` and the encryption option), which is what makes the backup restore on MariaDB. Every feature used exists from MariaDB 10.2, so XAMPP's MariaDB 10.4 should run it as well.
+- Both backup files restored independently on MySQL 8.0.46 and MariaDB 10.11.20. The decompressed SQL matched the plain file byte for byte. From the repository root, run `sha256sum -c backup/SHA256SUMS` to check the files.
+- The recovery test compares six row counts, revenue, trigger count, invoice 524978's country and the complete procedure result for customer 12346. MySQL also compares all six table checksums. See [baseline](docs/results/baseline.txt), [checksums](docs/results/checksums.txt) and [restore results](docs/results/recovery.txt).
+- The MariaDB test also imported the CSVs through schema.sql, ran advanced.sql, checked return edits and ran queries.sql. Both engines reported 786 German sales and 411,904.37 net revenue. XAMPP and MariaDB 10.4 were not tested.
+- The [visual excerpts](docs/evidence/) reproduce selected lines from the [execution logs](docs/results/). Long lines wrap. The Notion figures document the earlier 30 December run.
+- To repeat the download checks, run the verify submission workflow manually in GitHub Actions. It uses disposable databases. Do not source the restore test against a live database, as it drops kodes_retail before each restore.
