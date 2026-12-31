@@ -1,3 +1,5 @@
+SET NAMES utf8mb4;
+
 DROP DATABASE IF EXISTS kodes_retail;
 CREATE DATABASE kodes_retail
     CHARACTER SET utf8mb4
@@ -100,8 +102,6 @@ CREATE TABLE invoice_lines (
     CONSTRAINT chk_lines_price    CHECK (unit_price >= 0)
 ) ENGINE = InnoDB;
 
-SET NAMES utf8mb4;
-
 LOAD DATA LOCAL INFILE 'data/clean/countries.csv'
 INTO TABLE countries
 CHARACTER SET utf8mb4
@@ -132,7 +132,7 @@ CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '"'
 LINES TERMINATED BY '\n'
 IGNORE 1 LINES
-(stock_code, quantity_on_hand, reorder_level);
+(stock_code, quantity_on_hand, reorder_level, last_updated);
 
 LOAD DATA LOCAL INFILE 'data/clean/invoices.csv'
 INTO TABLE invoices

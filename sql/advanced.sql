@@ -4,7 +4,7 @@ SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 DROP TRIGGER   IF EXISTS trg_invoice_lines_after_insert;
 DROP TRIGGER   IF EXISTS trg_invoice_lines_after_update;
 DROP TRIGGER   IF EXISTS trg_invoice_lines_after_delete;
-DROP TRIGGER   IF EXISTS trg_invoices_after_status_change;
+DROP TRIGGER   IF EXISTS trg_invoices_after_update;
 DROP PROCEDURE IF EXISTS GetCustomerInvoiceHistory;
 
 DELIMITER $$
@@ -27,6 +27,11 @@ BEGIN
         SET v_msg = CONCAT('quantity ', NEW.quantity, ' does not match ',
                            LOWER(v_type), ' invoice ', NEW.invoice_no);
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM inventory WHERE stock_code = NEW.stock_code)
+       AND (SELECT is_stock_item FROM products WHERE stock_code = NEW.stock_code) = TRUE THEN
+        INSERT INTO inventory (stock_code) VALUES (NEW.stock_code);
     END IF;
 
     IF v_status = 'Completed' THEN
@@ -60,6 +65,11 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
     END IF;
 
+    IF NOT EXISTS (SELECT 1 FROM inventory WHERE stock_code = NEW.stock_code)
+       AND (SELECT is_stock_item FROM products WHERE stock_code = NEW.stock_code) = TRUE THEN
+        INSERT INTO inventory (stock_code) VALUES (NEW.stock_code);
+    END IF;
+
     UPDATE inventory
     SET quantity_on_hand = quantity_on_hand
         + CASE WHEN stock_code = OLD.stock_code
@@ -82,10 +92,18 @@ BEGIN
     END IF;
 END $$
 
-CREATE TRIGGER trg_invoices_after_status_change
+CREATE TRIGGER trg_invoices_after_update
 AFTER UPDATE ON invoices
 FOR EACH ROW
 BEGIN
+    DECLARE v_msg VARCHAR(255);
+
+    IF NEW.invoice_type <> OLD.invoice_type
+       AND EXISTS (SELECT 1 FROM invoice_lines WHERE invoice_no = NEW.invoice_no) THEN
+        SET v_msg = CONCAT('invoice ', NEW.invoice_no, ' has lines, so its type cannot change');
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
+    END IF;
+
     IF OLD.status = 'Completed' AND NEW.status = 'Cancelled' THEN
         UPDATE inventory AS v
         JOIN (SELECT stock_code, SUM(quantity) AS qty
@@ -191,8 +209,12 @@ CALL GetCustomerInvoiceHistory(12346);
 
 INSERT INTO invoices (invoice_no, customer_id, country_id, invoice_type)
 VALUES ('600003', 12346, @demo_country_id, 'Sale');
+INSERT INTO products (stock_code, description, unit_price)
+VALUES ('DEMO01', 'NEW GIFT WITH NO STOCK YET', 4.50);
 CALL demo_try('oversell 5 x 23843 (0 in stock)',
     "INSERT INTO invoice_lines VALUES ('600003', 1, '23843', 5, 2.08)");
+CALL demo_try('sell a new product before it has stock',
+    "INSERT INTO invoice_lines VALUES ('600003', 1, 'DEMO01', 2, 4.50)");
 CALL demo_try('negative quantity on a sale invoice',
     "INSERT INTO invoice_lines VALUES ('600003', 2, '85123A', -1, 3.19)");
 CALL demo_try('zero quantity (check constraint)',
@@ -201,6 +223,8 @@ CALL demo_try('valid sale of 1 x 85123A',
     "INSERT INTO invoice_lines VALUES ('600003', 4, '85123A', 1, 3.19)");
 CALL demo_try('sale line corrected to a negative quantity',
     "UPDATE invoice_lines SET quantity = -5 WHERE invoice_no = '600003' AND line_no = 4");
+CALL demo_try('sale invoice with lines changed to a return',
+    "UPDATE invoices SET invoice_type = 'Return' WHERE invoice_no = '600003'");
 CALL demo_try('delete an invoice that still has lines',
     "DELETE FROM invoices WHERE invoice_no = '600001'");
 CALL demo_try('history of an unknown customer',

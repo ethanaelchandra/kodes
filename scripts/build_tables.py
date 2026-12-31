@@ -75,6 +75,7 @@ check(df["InvoiceDate"].str.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d").all()
       "InvoiceDate must be a valid date written as yyyy-mm-dd hh:mm:ss")
 check(df["Customer ID"].str.fullmatch(r"[1-9]\d*").all(), "Customer ID must be a whole number")
 check(df["IsGuest"].isin(["0", "1"]).all(), "IsGuest must be 0 or 1")
+check(df.loc[df["IsGuest"] == "1", "Customer ID"].nunique() <= 1, "guest rows must share one account")
 
 # Key, document rules and functional dependencies (numbers read leniently here, so
 # every problem in the file is listed in one run, not only the first one)
@@ -120,7 +121,7 @@ countries = pd.DataFrame({"country_id": range(1, len(all_countries) + 1), "count
 countries["is_country"] = (~countries["country_name"].isin(NON_COUNTRY_LABELS)).astype(int)
 cid = dict(zip(countries.country_name, countries.country_id))
 
-# customers: registered customers and the guest accounts
+# customers: registered customers and the guest account
 people = df.drop_duplicates("Customer ID")[["Customer ID", "IsGuest"]]
 customers = pd.DataFrame({"customer_id": people["Customer ID"].astype(int).values,
                           "is_guest": people["IsGuest"].astype(int).values})
@@ -151,7 +152,8 @@ products["is_stock_item"] = (~products["stock_code"].isin(NON_STOCK_CODES)
                              & ~products["description"].str.contains("GIFT VOUCHER", case=False)).astype(int)
 
 # inventory (stock items only). The CSV has no stock counts, so opening stock is a planning estimate:
-# quantity_on_hand = busiest month's net units, reorder_level = average monthly net units (rounded up)
+# quantity_on_hand = net units of the busiest month, reorder_level = average net units of the months
+# with sales or returns (rounded up). It describes the end of the file, so last_updated is the last invoice
 stock_codes = set(products.loc[products.is_stock_item == 1, "stock_code"])
 mv = df[df["StockCode"].isin(stock_codes)].assign(month=lambda x: x["InvoiceDate"].str[:7])
 monthly = mv.groupby(["StockCode", "month"])["qty"].sum()
@@ -159,6 +161,7 @@ inv_stats = monthly.groupby(level=0).agg(peak="max", avg="mean")
 inventory = pd.DataFrame({"stock_code": sorted(stock_codes)})
 inventory["quantity_on_hand"] = inventory.stock_code.map(inv_stats["peak"]).fillna(0).clip(lower=0).astype(int)
 inventory["reorder_level"] = inventory.stock_code.map(inv_stats["avg"]).fillna(0).clip(lower=0).map(math.ceil).astype(int)
+inventory["last_updated"] = df["InvoiceDate"].max()
 
 # invoices, in the order they first appear in the file
 invoices = (df.drop_duplicates("Invoice")[["Invoice", "Customer ID", "InvoiceDate", "invoice_type"]]
@@ -176,7 +179,7 @@ lines = pd.DataFrame({"invoice_no": df["Invoice"], "line_no": line_no, "stock_co
 def write(frame: pd.DataFrame, name: str):
     out = frame.copy()
     for c in out.columns:  # MySQL load data treats backslash as an escape character
-        if out[c].dtype == object:
+        if not pd.api.types.is_numeric_dtype(out[c]):
             out[c] = out[c].map(lambda v: v.replace("\\", "\\\\") if isinstance(v, str) else v)
     out.to_csv(OUT / f"{name}.csv", index=False, na_rep="\\N", lineterminator="\n")
     return len(frame)
@@ -196,6 +199,7 @@ summary = {
     "return_invoices": int((invoices.invoice_type == "Return").sum()),
     "registered_customers": int((customers.is_guest == 0).sum()),
     "guest_accounts": int((customers.is_guest == 1).sum()),
+    "guest_invoices": int(df.loc[df["IsGuest"] == "1", "Invoice"].nunique()),
     "stock_items": int(products.is_stock_item.sum()),
     "non_stock_items": int((products.is_stock_item == 0).sum()),
     "max_lines_per_invoice": int(lines.line_no.max()),

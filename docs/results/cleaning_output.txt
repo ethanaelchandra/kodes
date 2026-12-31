@@ -9,20 +9,8 @@
     "kept_invoices": 48235,
     "kept_revenue": "19224458.348",
     "clean_csv": "data/clean/online_retail_clean.csv.gz",
-    "clean_columns": [
-      "Invoice",
-      "LineNo",
-      "StockCode",
-      "Description",
-      "Quantity",
-      "InvoiceDate",
-      "Price",
-      "Customer ID",
-      "Country",
-      "IsGuest"
-    ],
     "registered_customers": 5923,
-    "guest_accounts": 15,
+    "guest_invoices": 3455,
     "stock_codes": 4753,
     "countries": 43,
     "zero_price_lines_kept": 68,
@@ -30,20 +18,32 @@
   },
   "rejected_by_reason": {
     "exact duplicate of an earlier row": 34335,
-    "zero-price line with no customer (warehouse stock adjustment, not a sale)": 5943,
+    "zero-price line with no customer (stock adjustment or free item)": 5943,
     "internal bookkeeping or test entry, not a customer transaction": 145,
     "quantity sign does not match the document type": 1
   }
 }
-rule r1: -34,335 -> 1,033,036  (exact duplicate of an earlier row)
-rule r2: -145 -> 1,032,891  (internal bookkeeping or test entry, not a customer transaction)
-rule r3: -5,943 -> 1,026,948  (zero-price line with no customer (warehouse stock adjustment, not a sale))
-rule r4: -1 -> 1,026,947  (quantity sign does not match the document type)
-correction c1: stock codes trimmed and upper-cased (e.g. 15056bl -> 15056BL)  {"values_changed": 3346}
-correction c2: descriptions trimmed and repeated spaces collapsed  {"values_changed": 240346}
-correction c3: invoice date set to the earliest timestamp of the invoice  {"invoices_changed": 83}
-correction c4: country labels standardised: EIRE -> Ireland, RSA -> South Africa, USA -> United States  {"rows_changed": 18354}
-correction c5: verify one country per invoice and preserve changes between invoices  {"invoices_checked": 48235, "rows_changed": 0, "customers_with_multiple_countries": 12}
-correction c6: one canonical description per stock code (most frequent, tie: most recent)  {"products_changed": 596, "rows_changed": 59045}
-correction c7: rows without Customer ID assigned to a guest account per country (ids 1..15)  {"rows_changed": 229158, "guest_accounts": 15}
-clean csv: data/clean/online_retail_clean.csv.gz (1,026,947 rows, columns: Invoice, LineNo, StockCode, Description, Quantity, InvoiceDate, Price, Customer ID, Country, IsGuest)
+rule r1: exact duplicate of an earlier row
+    34,335 rows removed, 1,033,036 left
+rule r2: internal bookkeeping or test entry, not a customer transaction
+    145 rows removed, 1,032,891 left
+rule r3: zero-price line with no customer (stock adjustment or free item)
+    5,943 rows removed, 1,026,948 left
+rule r4: quantity sign does not match the document type
+    1 row removed, 1,026,947 left
+correction c1: stock codes trimmed and upper-cased (e.g. 15056bl -> 15056BL)
+    3,346 values changed
+correction c2: descriptions trimmed and repeated spaces collapsed
+    240,346 values changed
+correction c3: invoice date set to the earliest timestamp of the invoice
+    83 invoices changed
+correction c4: country labels standardised: EIRE -> Ireland, RSA -> South Africa, USA -> United States
+    18,354 rows changed
+correction c5: one country per invoice checked, kept as recorded
+    48,235 invoices checked, 0 rows changed, 12 customers with multiple countries
+correction c6: one canonical description per stock code (most frequent, tie: most recent)
+    596 products changed, 59,045 rows changed
+correction c7: rows without Customer ID assigned to the guest account (id 1)
+    229,158 rows changed, 3,455 invoices changed
+clean csv: data/clean/online_retail_clean.csv.gz, 1,026,947 rows
+    Invoice, LineNo, StockCode, Description, Quantity, InvoiceDate, Price, Customer ID, Country, IsGuest

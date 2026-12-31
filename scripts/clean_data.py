@@ -10,7 +10,7 @@ flat file with the raw CSV's 8 columns, in the same order, plus two new ones:
     Customer ID, Country, IsGuest
 
 - LineNo: position of the line on its invoice, so (Invoice, LineNo) identifies a row
-- IsGuest: 1 when the line had no customer ID and now carries its country's guest account
+- IsGuest: 1 when the line had no customer ID and now belongs to the guest account
 
 Every removed row is written to data/clean/rejected_rows.csv.gz with the rule that
 removed it, and every step is counted in data/clean/cleaning_report.json, so the
@@ -42,9 +42,9 @@ CLEAN_COLS = ["Invoice", "LineNo", "StockCode", "Description", "Quantity", "Invo
 # Codes that are bookkeeping or test entries, not customer transactions
 INTERNAL_CODES = {"B", "TEST001", "TEST002", "AMAZONFEE", "CRUK", "ADJUST", "ADJUST2"}
 COUNTRY_RENAMES = {"EIRE": "Ireland", "RSA": "South Africa", "USA": "United States"}
-# Guest accounts get IDs 1..n: real customer IDs start at 12346 and new customers continue
-# from the auto_increment counter (18288), so the three ranges never collide
-GUEST_ID_START = 1
+# Guest checkouts share one account. Real customer IDs start at 12346 and new customers
+# continue from the auto_increment counter (18288), so ID 1 never collides
+GUEST_ID = 1
 
 raw = pd.read_csv(RAW, dtype=str, keep_default_na=False)
 raw.insert(0, "source_line", np.arange(2, len(raw) + 2))  # Line number in the CSV (header is line 1)
@@ -106,10 +106,11 @@ prefix = df["Invoice"].str.extract(r"^([A-Z]*)")[0]
 mask = (prefix == "A") | df["StockCode"].isin(INTERNAL_CODES)
 df = drop(df, mask, "r2", "internal bookkeeping or test entry, not a customer transaction")
 
-# R3. Warehouse adjustments: price 0 with no customer (damaged, lost, found, '?', blank descriptions, stock write-offs)
+# R3. Price 0 with no customer: warehouse adjustments (damaged, lost, found, '?', blank descriptions)
+# and free items on guest orders. Neither has a sale value or a buyer
 price = df["Price"].astype(float)
 no_customer = df["Customer ID"] == ""
-df = drop(df, (price == 0) & no_customer, "r3", "zero-price line with no customer (warehouse stock adjustment, not a sale)")
+df = drop(df, (price == 0) & no_customer, "r3", "zero-price line with no customer (stock adjustment or free item)")
 
 # R4. Quantity sign must match the document type: 'C' credit notes negative, normal invoices positive
 qty = df["Quantity"].astype(int)
@@ -129,17 +130,18 @@ fixes.append({"fix": "c3", "rule": "invoice date set to the earliest timestamp o
               "invoices_changed": int(df.loc[dates != df["InvoiceDate"], "Invoice"].nunique())})
 df["InvoiceDate"] = dates
 
-# C4. standard country names
+# C4. Standard country names
 fixes.append({"fix": "c4", "rule": "country labels standardised: " + ", ".join(f"{k} -> {v}" for k, v in COUNTRY_RENAMES.items()),
               "rows_changed": int(df["Country"].isin(COUNTRY_RENAMES).sum())})
 df["Country"] = df["Country"].replace(COUNTRY_RENAMES)
 
-# C5. preserve the country recorded on each invoice
+# C5. Every invoice must have exactly one country. A customer may order from several, so the
+# country stays on the invoice as recorded and nothing is changed here
 by_invoice = df.groupby("Invoice")["Country"].nunique()
 if not by_invoice.eq(1).all() or df["Country"].isna().any() or df["Country"].eq("").any():
     raise ValueError("missing or conflicting invoice country")
 multi = df.loc[df["Customer ID"] != ""].groupby("Customer ID")["Country"].nunique()
-fixes.append({"fix": "c5", "rule": "verify one country per invoice and preserve changes between invoices",
+fixes.append({"fix": "c5", "rule": "one country per invoice checked, kept as recorded",
               "invoices_checked": len(by_invoice), "rows_changed": 0,
               "customers_with_multiple_countries": int(multi.gt(1).sum())})
 
@@ -153,15 +155,13 @@ fixes.append({"fix": "c6", "rule": "one canonical description per stock code (mo
               "rows_changed": int((df["Description"] != df["StockCode"].map(desc)).sum())})
 df["Description"] = df["StockCode"].map(desc)
 
-# C7. Guest checkouts: rows without a customer ID go to one guest account per country
-guest_countries = sorted(df.loc[df["Customer ID"] == "", "Country"].unique())
-guest_ids = {c: GUEST_ID_START + i for i, c in enumerate(guest_countries)}
+# C7. Guest checkouts: rows without a customer ID go to the guest account. The invoice keeps
+# its country, so one account covers every country
 is_guest = df["Customer ID"] == ""
-fixes.append({"fix": "c7", "rule": f"rows without Customer ID assigned to a guest account per country (ids {GUEST_ID_START}..{GUEST_ID_START + len(guest_ids) - 1})",
-              "rows_changed": int(is_guest.sum()),
-              "guest_accounts": len(guest_ids)})
-df["Customer ID"] = np.where(is_guest,
-                             df["Country"].map(guest_ids).astype("Int64").astype(str),
+guest_invoices = int(df.loc[is_guest, "Invoice"].nunique())
+fixes.append({"fix": "c7", "rule": f"rows without Customer ID assigned to the guest account (id {GUEST_ID})",
+              "rows_changed": int(is_guest.sum()), "invoices_changed": guest_invoices})
+df["Customer ID"] = np.where(is_guest, str(GUEST_ID),
                              df["Customer ID"].str.replace(r"\.0$", "", regex=True))  # 13085.0 -> 13085
 df["IsGuest"] = is_guest.astype(int)
 
@@ -187,7 +187,7 @@ summary.update({
     "clean_csv": str(CLEAN_CSV),
     "clean_columns": CLEAN_COLS,
     "registered_customers": int(df.loc[df.IsGuest == 0, "Customer ID"].nunique()),
-    "guest_accounts": len(guest_ids),
+    "guest_invoices": guest_invoices,
     "stock_codes": int(df.StockCode.nunique()),
     "countries": int(df.Country.nunique()),
     "zero_price_lines_kept": int((df.Price.astype(float) == 0).sum()),
@@ -196,12 +196,14 @@ summary.update({
 fixes.sort(key=lambda f: f["fix"])
 report = {"summary": summary, "removal_rules": steps, "corrections": fixes,
           "rejected_by_reason": rej["reason"].value_counts().to_dict(),
-          "guest_accounts": {str(v): k for k, v in guest_ids.items()},
           "lines_identical_except_line_no": df.loc[same, CLEAN_COLS].to_dict(orient="records")}
 (OUT / "cleaning_report.json").write_text(json.dumps(report, indent=2, default=str))
-print(json.dumps({k: report[k] for k in ["summary", "rejected_by_reason"]}, indent=2))
+print(json.dumps({"summary": {k: v for k, v in summary.items() if k != "clean_columns"},
+                  "rejected_by_reason": report["rejected_by_reason"]}, indent=2))
 for s in steps:
-    print(f"rule {s['step']}: -{s['rows_removed']:,} -> {s['rows_remaining']:,}  ({s['rule']})")
+    print(f"rule {s['step']}: {s['rule']}\n"
+          f"    {s['rows_removed']:,} row{'' if s['rows_removed'] == 1 else 's'} removed, {s['rows_remaining']:,} left")
 for f in fixes:
-    print(f"correction {f['fix']}: {f['rule']}  " + json.dumps({k: v for k, v in f.items() if k not in ('fix', 'rule', 'details')}))
-print(f"clean csv: {CLEAN_CSV} ({len(df):,} rows, columns: {', '.join(CLEAN_COLS)})")
+    print(f"correction {f['fix']}: {f['rule']}\n    "
+          + ", ".join(f"{v:,} {k.replace('_', ' ')}" for k, v in f.items() if k not in ("fix", "rule")))
+print(f"clean csv: {CLEAN_CSV}, {len(df):,} rows\n    {', '.join(CLEAN_COLS)}")

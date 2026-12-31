@@ -1,0 +1,2 @@
+8.0.46-0ubuntu0.24.04.6: backup/kodes_retail_backup.sql restored, matches the build
+8.0.46-0ubuntu0.24.04.6: backup/kodes_retail_backup.sql.gz restored, matches the build

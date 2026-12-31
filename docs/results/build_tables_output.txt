@@ -6,7 +6,8 @@
     "sale_invoices": 40028,
     "return_invoices": 8207,
     "registered_customers": 5923,
-    "guest_accounts": 15,
+    "guest_accounts": 1,
+    "guest_invoices": 3455,
     "stock_items": 4737,
     "non_stock_items": 16,
     "max_lines_per_invoice": 1114,
@@ -16,7 +17,7 @@
   },
   "table_rows": {
     "countries": 43,
-    "customers": 5938,
+    "customers": 5924,
     "products": 4753,
     "inventory": 4737,
     "invoices": 48235,

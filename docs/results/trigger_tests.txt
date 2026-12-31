@@ -1,0 +1,28 @@
+ok	every stock item has one inventory row, service codes have none
+ok	every imported line has the sign of its invoice type
+ok	a sale lowers stock, also with the same product on two lines
+ok	a service code gets no inventory row
+ok	a return raises stock
+ok	a corrected quantity moves only the difference
+ok	a corrected price leaves stock alone
+ok	a line moved to another product moves both stocks
+ok	a deleted line gives its units back
+ok	a cancelled sale returns its units
+ok	a line on a cancelled invoice moves nothing
+ok	a reactivated sale takes its units out again
+ok	overselling is rejected
+ok	an edit that oversells is rejected
+ok	a negative line on a sale is rejected
+ok	a positive line on a return is rejected
+ok	an invoice with lines keeps its type
+ok	an empty invoice can still change type
+ok	a new product cannot be sold before it has stock
+ok	the first line of a new product opens its stock row
+ok	a new product with counted stock sells normally
+ok	a cancellation needs its timestamp
+ok	an invoice with lines cannot be deleted
+ok	an imported return can be edited while stock is 0
+ok	the history of an unknown customer is an error
+ok	rollback restores every stock level
+ok	a return cannot be undone when the goods are gone
+27 checks passed

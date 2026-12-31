@@ -1,6 +1,10 @@
 """
-Draw the crow's foot ERD of the kodes_retail database as a compact SVG
-(and a PNG through Chromium when Playwright is available).
+Draw the crow's foot ERD of the kodes_retail database as an SVG (and a PNG through
+Chromium when Playwright is available).
+
+Tables, columns, data types, primary keys, unique keys and foreign keys are read from
+sql/schema.sql, so the diagram always matches the script. Only the layout, the short rule
+next to each column and the line ends are set here.
 
 Usage:  python3 scripts/draw_erd.py
 Output: docs/erd.svg, docs/erd.png
@@ -9,174 +13,162 @@ import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+SCHEMA = Path("sql/schema.sql").read_text(encoding="utf-8")
 OUT = Path("docs")
 
-# (type, column, key, note) per table, in the same order as schema.sql
-TABLES = {
-    "countries": [
-        ("smallint", "country_id", "PK", "auto_increment"),
-        ("varchar(60)", "country_name", "UK", "not null"),
-        ("boolean", "is_country", "", "default true"),
-    ],
-    "customers": [
-        ("int", "customer_id", "PK", "auto_increment"),
-        ("boolean", "is_guest", "", "default false"),
-        ("varchar(255)", "email", "UK", "null, format check"),
-        ("varchar(20)", "phone", "", "null, format check"),
-    ],
-    "invoices": [
-        ("varchar(10)", "invoice_no", "PK", ""),
-        ("int", "customer_id", "FK", "not null"),
-        ("smallint", "country_id", "FK", "not null"),
-        ("datetime", "invoice_date", "", "default now"),
-        ("varchar(10)", "invoice_type", "", "Sale | Return"),
-        ("varchar(10)", "status", "", "Completed | Cancelled"),
-        ("datetime", "cancelled_at", "", "null"),
-    ],
-    "inventory": [
-        ("varchar(20)", "stock_code", "PK, FK", ""),
-        ("int", "quantity_on_hand", "", "check >= 0"),
-        ("int", "reorder_level", "", "check >= 0"),
-        ("datetime", "last_updated", "", "auto"),
-    ],
-    "products": [
-        ("varchar(20)", "stock_code", "PK", ""),
-        ("varchar(255)", "description", "", "not null"),
-        ("decimal(10,2)", "unit_price", "", "list price, >= 0"),
-        ("boolean", "is_stock_item", "", "default true"),
-    ],
-    "invoice_lines": [
-        ("varchar(10)", "invoice_no", "PK, FK", ""),
-        ("smallint", "line_no", "PK", "check >= 1"),
-        ("varchar(20)", "stock_code", "FK", "not null"),
-        ("int", "quantity", "", "check <> 0"),
-        ("decimal(10,3)", "unit_price", "", "price paid, >= 0"),
-    ],
+RULES = {
+    "countries": {"country_id": "auto increment", "country_name": "not null", "is_country": "default true"},
+    "customers": {"customer_id": "auto increment", "is_guest": "default false",
+                  "email": "optional, format checked", "phone": "optional, format checked"},
+    "invoices": {"invoice_no": "", "customer_id": "not null", "country_id": "not null", "invoice_date": "default now",
+                 "invoice_type": "Sale or Return", "status": "Completed or Cancelled",
+                 "cancelled_at": "set when cancelled"},
+    "invoice_lines": {"invoice_no": "", "line_no": "at least 1", "stock_code": "not null", "quantity": "not 0",
+                      "unit_price": "price paid, 0 or more"},
+    "products": {"stock_code": "", "description": "not null", "unit_price": "list price, 0 or more",
+                 "is_stock_item": "default true"},
+    "inventory": {"stock_code": "", "quantity_on_hand": "0 or more", "reorder_level": "0 or more",
+                  "last_updated": "set on every change"},
 }
-GRID = [["countries", "invoices", "customers"], ["inventory", "products", "invoice_lines"]]
+GRID = [["customers", "countries"], ["invoices", "invoice_lines"], ["inventory", "products"]]
 
-CW = 6.9          # Average character width at 12.5px
-ROW, HEAD, PAD = 24, 30, 9
-GAP_X, GAP_Y, MARGIN = 132, 92, 24
-
-
-def col_widths(rows):
-    return [max(len(r[i]) for r in rows) * CW + 2 * PAD for i in range(4)]
-
-
-widths = {t: col_widths(r) for t, r in TABLES.items()}
-box_w = {t: max(sum(w), len(t) * 8 + 40) for t, w in widths.items()}
-box_h = {t: HEAD + ROW * len(r) for t, r in TABLES.items()}
-col_w = [max(box_w[GRID[r][c]] for r in range(2)) for c in range(3)]
-x_of = [MARGIN + sum(col_w[:c]) + GAP_X * c for c in range(3)]
-row_h = [max(box_h[t] for t in GRID[r]) for r in range(2)]
-y_of = [MARGIN + 18, MARGIN + 18 + row_h[0] + GAP_Y]
-pos = {}
-for r, names in enumerate(GRID):
-    for c, t in enumerate(names):
-        pos[t] = (x_of[c] + (col_w[c] - box_w[t]) / 2 if r == 0 else x_of[c] + (col_w[c] - box_w[t]) / 2, y_of[r])
-W = x_of[2] + col_w[2] + MARGIN
-H = y_of[1] + row_h[1] + MARGIN
-
-svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.0f}" height="{H:.0f}" viewBox="0 0 {W:.0f} {H:.0f}" '
-       f'font-family="Helvetica, Arial, sans-serif" font-size="12.5">',
-       '<style>.h{font-size:14px;fill:#222}.t{fill:#555}.n{fill:#111}.k{fill:#1d4ed8}.o{fill:#666}'
-       '.b{fill:#fff;stroke:#8a8a8a}.hd{fill:#ececec;stroke:#8a8a8a}'
-       '.s{fill:#f6f6f6}.g{stroke:#d4d4d4}.r{stroke:#555;stroke-width:1.2;fill:none}</style>',
-       f'<rect width="{W:.0f}" height="{H:.0f}" fill="#fff"/>']
-
-for t, rows in TABLES.items():
-    x, y = pos[t]
-    w, h = box_w[t], box_h[t]
-    cw = widths[t]
-    cw[-1] += w - sum(cw)  # Stretch the note column to the box width
-    svg.append(f'<rect class="b" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}"/>')
-    svg.append(f'<rect class="hd" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{HEAD}"/>')
-    svg.append(f'<text class="h" x="{x + w / 2:.1f}" y="{y + 20:.1f}" text-anchor="middle">{t}</text>')
-    for i, row in enumerate(rows):
-        ry = y + HEAD + i * ROW
-        if i % 2:
-            svg.append(f'<rect class="s" x="{x + 0.5:.1f}" y="{ry:.1f}" width="{w - 1:.1f}" height="{ROW}"/>')
-        if i:
-            svg.append(f'<line class="g" x1="{x:.1f}" y1="{ry:.1f}" x2="{x + w:.1f}" y2="{ry:.1f}"/>')
-        cx = x
-        for j, (val, cls) in enumerate(zip(row, ["t", "n", "k", "o"])):
-            if val:
-                svg.append(f'<text class="{cls}" x="{cx + PAD:.1f}" y="{ry + 16:.1f}">{escape(val)}</text>')
-            cx += cw[j]
-
-# Relationships: (parent, child, parent end, child end)
-#   one = exactly one (||), many0 = zero or many (o<), many1 = one or many (|<), one0 = zero or one (o|)
-RELS = [
-    ("countries", "invoices", "one", "many0"),
+# Line ends: one = exactly one, many0 = zero or many, many1 = one or many, one0 = zero or one
+RELATIONS = [
     ("customers", "invoices", "one", "many0"),
+    ("countries", "invoices", "one", "many0"),
     ("invoices", "invoice_lines", "one", "many1"),
     ("products", "invoice_lines", "one", "many0"),
     ("products", "inventory", "one", "one0"),
 ]
 
 
-def marker(px, py, dx, dy, kind):
-    """Draw the crow's foot end at (px, py) on the box edge; (dx, dy) points away from the box."""
-    nx, ny = -dy, dx  # Perpendicular
-    out = []
-    tick = lambda d: out.append(
-        f'<line class="r" x1="{px + dx * d + nx * 7:.1f}" y1="{py + dy * d + ny * 7:.1f}" '
-        f'x2="{px + dx * d - nx * 7:.1f}" y2="{py + dy * d - ny * 7:.1f}"/>')
-    circle = lambda d: out.append(
-        f'<circle cx="{px + dx * d:.1f}" cy="{py + dy * d:.1f}" r="5" fill="#fff" stroke="#555" stroke-width="1.2"/>')
-
-    def foot():
-        tip_x, tip_y = px + dx * 14, py + dy * 14
-        for s in (-8, 0, 8):
-            out.append(f'<line class="r" x1="{tip_x:.1f}" y1="{tip_y:.1f}" x2="{px + nx * s:.1f}" y2="{py + ny * s:.1f}"/>')
-
-    if kind == "one":
-        tick(10); tick(16)
-    elif kind == "one0":
-        tick(10); circle(21)
-    elif kind == "many1":
-        foot(); tick(20)
-    elif kind == "many0":
-        foot(); circle(25)
-    return out
+def read_schema(sql: str):
+    tables, links = {}, set()
+    for name, body in re.findall(r"CREATE TABLE (\w+) \((.*?)\n\) ENGINE", sql, re.S):
+        keys = {k: re.findall(r"\w+", cols) for k, cols in re.findall(r"(PRIMARY KEY|UNIQUE) \(([^)]*)\)", body)}
+        foreign = re.findall(r"FOREIGN KEY \((\w+)\)\s+REFERENCES (\w+)", body)
+        links |= {(parent, name) for _, parent in foreign}
+        rows = []
+        for col, kind in re.findall(r"^ {4}(\w+) +([A-Z]+(?:\([\d,]+\))?(?: UNSIGNED)?)", body, re.M):
+            if col == "CONSTRAINT":
+                continue
+            marks = [m for m, on in (("PK", col in keys.get("PRIMARY KEY", [])), ("FK", col in dict(foreign)),
+                                     ("UK", col in keys.get("UNIQUE", []))) if on]
+            rows.append((marks, col, kind.lower(), RULES[name][col]))
+        assert [r[1] for r in rows] == list(RULES[name]), f"RULES for {name} do not match schema.sql"
+        tables[name] = rows
+    assert set(tables) == set(RULES) and links == {(p, c) for p, c, _, _ in RELATIONS}, "relations do not match schema.sql"
+    return tables
 
 
-for parent, child, pend, cend in RELS:
-    (px, py), (cx_, cy_) = pos[parent], pos[child]
-    pw, ph, cw_, ch = box_w[parent], box_h[parent], box_w[child], box_h[child]
-    if abs(py - cy_) < 1:  # Same row: horizontal line between facing edges
-        y = py + HEAD + ROW * 0.5 + 2
-        if px < cx_:
-            a, b, da, db = (px + pw, y), (cx_, y), (1, 0), (-1, 0)
-        else:
-            a, b, da, db = (px, y), (cx_ + cw_, y), (-1, 0), (1, 0)
-    else:  # Same column: vertical line
-        x = px + pw / 2
-        a, b, da, db = (x, py + ph), (x, cy_), (0, 1), (0, -1)
-        b = (cx_ + cw_ / 2, cy_)
-        mid = cy_ - GAP_Y / 2
-        svg.append(f'<path class="r" fill="none" d="M{x} {a[1]} V{mid} H{b[0]} V{b[1]}"/>')
-    if da[1] == 0:
-        svg.append(f'<line class="r" x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}"/>')
-    svg += marker(a[0], a[1], da[0], da[1], pend)
-    svg += marker(b[0], b[1], db[0], db[1], cend)
+TABLES = read_schema(SCHEMA)
 
-svg.append(f'<text class="o" x="{MARGIN}" y="{MARGIN + 2}" font-size="12">kodes_retail · Crow\'s foot ERD · '
-           f'PK primary key, FK foreign key, UK unique</text>')
+KEY_W, NAME_W, TYPE_W, RULE_W = 66, 136, 128, 184
+BOX_W = KEY_W + NAME_W + TYPE_W + RULE_W
+ROW, HEAD = 27, 36
+GAP_X, GAP_Y, MARGIN, TOP, LEGEND = 118, 84, 28, 64, 40
+INK, LINE, HEADER = "#1b2733", "#3d5166", "#23405e"
+
+box_h = {t: HEAD + ROW * len(r) for t, r in TABLES.items()}
+row_h = [max(box_h[t] for t in names) for names in GRID]
+pos = {}
+y = TOP
+for names, h in zip(GRID, row_h):
+    for c, t in enumerate(names):
+        pos[t] = (MARGIN + c * (BOX_W + GAP_X), y)
+    y += h + GAP_Y
+W, H = 2 * MARGIN + 2 * BOX_W + GAP_X, y - GAP_Y + LEGEND + MARGIN
+
+svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
+       f'font-family="Inter, Helvetica, Arial, sans-serif" font-size="14">',
+       '<style>.l{fill:none;stroke:%s;stroke-width:1.6}.m{fill:#fff;stroke:%s;stroke-width:1.6}'
+       '.g{stroke:#dbe2ea}.t{fill:#566575}.n{fill:%s;font-weight:500}</style>' % (LINE, LINE, INK),
+       f'<rect width="{W}" height="{H}" fill="#fff"/>',
+       f'<text x="{MARGIN}" y="38" fill="{INK}" font-size="15">KoDes Retail ERD in crow\'s foot notation. '
+       f'PK = primary key, FK = foreign key, UK = unique</text>']
+
+
+def pill(x, cy, text):
+    dark = text == "PK"
+    fill, stroke, ink = (HEADER, HEADER, "#fff") if dark else ("#fff", "#8fa3b7", HEADER)
+    return (f'<rect x="{x}" y="{cy - 9}" width="25" height="18" rx="4" fill="{fill}" stroke="{stroke}"/>'
+            f'<text x="{x + 12.5}" y="{cy + 4}" text-anchor="middle" font-size="11" font-weight="600" fill="{ink}">{text}</text>')
+
+
+for t, rows in TABLES.items():
+    x, y = pos[t]
+    h = box_h[t]
+    svg.append(f'<rect x="{x}" y="{y}" width="{BOX_W}" height="{h}" rx="6" fill="#fff" stroke="{LINE}" stroke-width="1.4"/>')
+    svg.append(f'<path d="M{x} {y + HEAD}V{y + 6}Q{x} {y} {x + 6} {y}H{x + BOX_W - 6}Q{x + BOX_W} {y} {x + BOX_W} {y + 6}'
+               f'V{y + HEAD}Z" fill="{HEADER}"/>')
+    svg.append(f'<text x="{x + 14}" y="{y + 24}" font-size="16" font-weight="600" fill="#fff">{t}</text>')
+    for i, (marks, col, kind, rule) in enumerate(rows):
+        ry = y + HEAD + i * ROW
+        if i:
+            svg.append(f'<line class="g" x1="{x + 1}" y1="{ry}" x2="{x + BOX_W - 1}" y2="{ry}"/>')
+        for k, mark in enumerate(marks):
+            svg.append(pill(x + 9 + k * 28, ry + ROW / 2, mark))
+        ty = ry + 18.5
+        svg.append(f'<text class="n" x="{x + KEY_W + 4}" y="{ty}">{col}</text>')
+        svg.append(f'<text class="t" x="{x + KEY_W + NAME_W}" y="{ty}">{escape(kind)}</text>')
+        svg.append(f'<text class="t" x="{x + KEY_W + NAME_W + TYPE_W}" y="{ty}">{escape(rule)}</text>')
+
+
+def end(px, py, dx, dy, kind):
+    """Line end at (px, py) on a box edge; (dx, dy) points away from the box."""
+    nx, ny = -dy, dx
+
+    def tick(d):
+        return (f'<line class="l" x1="{px + dx * d + nx * 8}" y1="{py + dy * d + ny * 8}" '
+                f'x2="{px + dx * d - nx * 8}" y2="{py + dy * d - ny * 8}"/>')
+
+    def circle(d):
+        return f'<circle class="m" cx="{px + dx * d}" cy="{py + dy * d}" r="5.5"/>'
+
+    foot = "".join(f'<line class="l" x1="{px + dx * 15}" y1="{py + dy * 15}" x2="{px + nx * s}" y2="{py + ny * s}"/>'
+                   for s in (-9, 9))
+    return {"one": tick(10) + tick(16), "one0": tick(10) + circle(21),
+            "many1": foot + tick(21), "many0": foot + circle(21)}[kind]
+
+
+for parent, child, p_end, c_end in RELATIONS:
+    (px, py), (cx, cy) = pos[parent], pos[child]
+    if py == cy:  # Same row: straight horizontal line
+        ly = py + HEAD + ROW / 2
+        left = px < cx
+        a, da = ((px + BOX_W, ly), (1, 0)) if left else ((px, ly), (-1, 0))
+        b, db = ((cx, ly), (-1, 0)) if left else ((cx + BOX_W, ly), (1, 0))
+        path = f"M{a[0]} {a[1]}H{b[0]}"
+    else:  # Rows above each other: vertical line, with one bend when the columns differ
+        down = py < cy
+        a = (px + BOX_W / 2, py + box_h[parent] if down else py)
+        b = (cx + (BOX_W / 2 if px == cx else BOX_W - 90), cy if down else cy + box_h[child])
+        da, db = ((0, 1), (0, -1)) if down else ((0, -1), (0, 1))
+        mid = (row_h[0] + TOP + GAP_Y / 2) if px != cx else a[1]
+        path = f"M{a[0]} {a[1]}V{mid}H{b[0]}V{b[1]}"
+    svg.append(f'<path class="l" d="{path}"/>')
+    svg.append(end(*a, *da, p_end) + end(*b, *db, c_end))
+
+# Legend: the four line ends, each drawn against a short piece of box edge
+lx, ly = MARGIN, H - MARGIN
+for kind, label in [("one", "exactly one"), ("one0", "zero or one"), ("many1", "one or many"), ("many0", "zero or many")]:
+    svg.append(f'<path class="l" d="M{lx} {ly - 11}V{ly + 11}M{lx} {ly}H{lx + 40}"/>' + end(lx, ly, 1, 0, kind))
+    svg.append(f'<text class="t" x="{lx + 52}" y="{ly + 5}">{label}</text>')
+    lx += 190
+
 svg.append("</svg>")
-svg = [re.sub(r'(\d)\.0(?=\D)', r'\1', part) for part in svg]  # 42.0 -> 42
-(OUT / "erd.svg").write_text("".join(svg))
-print(f"docs/erd.svg written ({len(''.join(svg)):,} bytes, {W:.0f} x {H:.0f})")
+text = re.sub(r"(\d)\.0(?=\D)", r"\1", "".join(svg))  # 42.0 -> 42
+(OUT / "erd.svg").write_text(text, encoding="utf-8")
+print(f"docs/erd.svg written ({len(text):,} bytes, {W} x {H})")
 
 try:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        b = p.chromium.launch()
-        pg = b.new_page(viewport={"width": int(W), "height": int(H)}, device_scale_factor=2)
-        pg.set_content(f'<html><body style="margin:0">{"".join(svg)}</body></html>')
-        pg.locator("svg").screenshot(path=str(OUT / "erd.png"), animations="disabled", timeout=20000)
-        b.close()
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": W, "height": H}, device_scale_factor=2)
+        page.set_content(f'<html><body style="margin:0">{text}</body></html>')
+        page.locator("svg").screenshot(path=str(OUT / "erd.png"), animations="disabled", timeout=20000)
+        browser.close()
     print("docs/erd.png written")
 except Exception as e:  # Playwright is optional
-    print("png skipped:", e)
+    print("png skipped:", str(e).splitlines()[0])
