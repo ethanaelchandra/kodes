@@ -107,7 +107,7 @@
     },
     {
       "step": "r3",
-      "rule": "zero-price line with no customer (warehouse stock adjustment, not a sale)",
+      "rule": "zero-price line with no customer (stock adjustment or free item)",
       "rows_removed": 5943,
       "rows_remaining": 1026948,
       "examples": [
@@ -205,7 +205,7 @@
   ],
   "rejected_by_reason": {
     "exact duplicate of an earlier row": 34335,
-    "zero-price line with no customer (warehouse stock adjustment, not a sale)": 5943,
+    "zero-price line with no customer (stock adjustment or free item)": 5943,
     "internal bookkeeping or test entry, not a customer transaction": 145,
     "quantity sign does not match the document type": 1
   },

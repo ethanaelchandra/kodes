@@ -106,10 +106,11 @@ prefix = df["Invoice"].str.extract(r"^([A-Z]*)")[0]
 mask = (prefix == "A") | df["StockCode"].isin(INTERNAL_CODES)
 df = drop(df, mask, "r2", "internal bookkeeping or test entry, not a customer transaction")
 
-# R3. Warehouse adjustments: price 0 with no customer (damaged, lost, found, '?', blank descriptions, stock write-offs)
+# R3. Price 0 with no customer: warehouse adjustments (damaged, lost, found, '?', blank descriptions)
+# and free items on guest orders. Neither has a sale value or a buyer
 price = df["Price"].astype(float)
 no_customer = df["Customer ID"] == ""
-df = drop(df, (price == 0) & no_customer, "r3", "zero-price line with no customer (warehouse stock adjustment, not a sale)")
+df = drop(df, (price == 0) & no_customer, "r3", "zero-price line with no customer (stock adjustment or free item)")
 
 # R4. Quantity sign must match the document type: 'C' credit notes negative, normal invoices positive
 qty = df["Quantity"].astype(int)
@@ -197,9 +198,12 @@ report = {"summary": summary, "removal_rules": steps, "corrections": fixes,
           "rejected_by_reason": rej["reason"].value_counts().to_dict(),
           "lines_identical_except_line_no": df.loc[same, CLEAN_COLS].to_dict(orient="records")}
 (OUT / "cleaning_report.json").write_text(json.dumps(report, indent=2, default=str))
-print(json.dumps({k: report[k] for k in ["summary", "rejected_by_reason"]}, indent=2))
+print(json.dumps({"summary": {k: v for k, v in summary.items() if k != "clean_columns"},
+                  "rejected_by_reason": report["rejected_by_reason"]}, indent=2))
 for s in steps:
-    print(f"rule {s['step']}: -{s['rows_removed']:,} -> {s['rows_remaining']:,}  ({s['rule']})")
+    print(f"rule {s['step']}: {s['rule']}\n"
+          f"    {s['rows_removed']:,} row{'' if s['rows_removed'] == 1 else 's'} removed, {s['rows_remaining']:,} left")
 for f in fixes:
-    print(f"correction {f['fix']}: {f['rule']}  " + json.dumps({k: v for k, v in f.items() if k not in ('fix', 'rule', 'details')}))
-print(f"clean csv: {CLEAN_CSV} ({len(df):,} rows, columns: {', '.join(CLEAN_COLS)})")
+    print(f"correction {f['fix']}: {f['rule']}\n    "
+          + ", ".join(f"{v:,} {k.replace('_', ' ')}" for k, v in f.items() if k not in ("fix", "rule")))
+print(f"clean csv: {CLEAN_CSV}, {len(df):,} rows\n    {', '.join(CLEAN_COLS)}")
