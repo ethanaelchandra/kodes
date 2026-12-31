@@ -38,6 +38,7 @@ $MYSQL -t kodes_retail < sql/advanced.sql > docs/results/advanced_output.txt
 
 bash tests/return_edits.sh $ARGS > docs/results/return_edits.txt
 
+$MYSQL -BN kodes_retail -e "CHECKSUM TABLE countries,customers,products,inventory,invoices,invoice_lines" > docs/results/checksums.txt
 $MYSQL -BN kodes_retail < tests/snapshot.sql > docs/results/baseline.txt
 echo "5/6 writing the backup (backup/kodes_retail_backup.sql and .sql.gz)"
 # mysqldump output is made portable:

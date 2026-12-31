@@ -24,6 +24,7 @@ jobs:
         run: |
           set -eo pipefail
           source tests/restore.sh
+          : > docs/results/recovery.txt
           verify mysql -uroot
       - name: restore both files on mariadb
         run: |
@@ -35,6 +36,8 @@ jobs:
           done
           source tests/restore.sh
           verify docker exec -i maria mariadb -uroot -proot
+          docker exec -i maria mariadb -uroot -proot -t < sql/queries.sql > /tmp/maria-results
+          grep '411904.37' /tmp/maria-results
       - name: record verified outputs
         run: |
           git config user.name "github-actions[bot]"

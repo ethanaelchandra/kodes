@@ -9,6 +9,10 @@ verify() {
     if [[ $file == *.gz ]]; then gzip -dc "$file"; else cat "$file"; fi | "$@"
     "$@" -BN kodes_retail < tests/snapshot.sql > /tmp/recovered
     diff -u docs/results/baseline.txt /tmp/recovered
+    if [[ $version != *MariaDB* ]]; then
+      "$@" -BN kodes_retail -e "CHECKSUM TABLE countries,customers,products,inventory,invoices,invoice_lines" > /tmp/checksums
+      diff -u docs/results/checksums.txt /tmp/checksums
+    fi
     echo "$version $file matches baseline" | tee -a docs/results/recovery.txt
   done
 }
