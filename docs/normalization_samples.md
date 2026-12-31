@@ -59,10 +59,10 @@ UNF
 
 3NF customer
 
-| Customer ID | Country |
-|---|---|
-| 12464 | Belgium |
-| 15270 | United Kingdom |
+| Customer ID |
+|---|
+| 12464 |
+| 15270 |
 
 3NF product
 
@@ -79,11 +79,11 @@ UNF
 
 3NF invoice
 
-| Invoice | InvoiceDate | Customer ID |
-|---|---|---|
-| 554159 | 2011-05-23 11:48:00 | 12464 |
-| 564481 | 2011-08-25 13:33:00 | 12464 |
-| 492581 | 2009-12-17 15:02:00 | 15270 |
+| Invoice | InvoiceDate | Customer ID | Country |
+|---|---|---|---|
+| 554159 | 2011-05-23 11:48:00 | 12464 | Belgium |
+| 564481 | 2011-08-25 13:33:00 | 12464 | Belgium |
+| 492581 | 2009-12-17 15:02:00 | 15270 | United Kingdom |
 
 3NF invoice_line
 

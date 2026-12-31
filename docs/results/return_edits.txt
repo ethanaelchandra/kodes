@@ -1,0 +1,1 @@
+passed. price edits preserved stock, quantity edits changed stock by one unit and rollback restored the original values.
