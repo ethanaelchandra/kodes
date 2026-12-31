@@ -16,17 +16,12 @@ CREATE TABLE countries (
 
 CREATE TABLE customers (
     customer_id  INT UNSIGNED      NOT NULL AUTO_INCREMENT,
-    country_id   SMALLINT UNSIGNED NOT NULL,
     is_guest     BOOLEAN           NOT NULL DEFAULT FALSE,
     email        VARCHAR(255)      NULL,
     phone        VARCHAR(20)       NULL,
 
     CONSTRAINT pk_customers       PRIMARY KEY (customer_id),
     CONSTRAINT uq_customers_email UNIQUE (email),
-    CONSTRAINT fk_customers_country FOREIGN KEY (country_id)
-        REFERENCES countries (country_id)
-        ON UPDATE CASCADE
-        ON DELETE RESTRICT,
     CONSTRAINT chk_customers_email CHECK (email IS NULL OR email LIKE '%_@_%._%'),
     CONSTRAINT chk_customers_phone CHECK (phone IS NULL OR phone REGEXP '^[+]?[0-9 ()-]{6,20}$')
 ) ENGINE = InnoDB;
@@ -61,6 +56,7 @@ CREATE TABLE inventory (
 CREATE TABLE invoices (
     invoice_no    VARCHAR(10)  NOT NULL,
     customer_id   INT UNSIGNED NOT NULL,
+    country_id    SMALLINT UNSIGNED NOT NULL,
     invoice_date  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     invoice_type  VARCHAR(10)  COLLATE utf8mb4_bin NOT NULL DEFAULT 'Sale',
     status        VARCHAR(10)  COLLATE utf8mb4_bin NOT NULL DEFAULT 'Completed',
@@ -69,6 +65,10 @@ CREATE TABLE invoices (
     CONSTRAINT pk_invoices PRIMARY KEY (invoice_no),
     CONSTRAINT fk_invoices_customer FOREIGN KEY (customer_id)
         REFERENCES customers (customer_id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT,
+    CONSTRAINT fk_invoices_country FOREIGN KEY (country_id)
+        REFERENCES countries (country_id)
         ON UPDATE CASCADE
         ON DELETE RESTRICT,
     CONSTRAINT chk_invoices_type   CHECK (invoice_type IN ('Sale', 'Return')),
@@ -116,7 +116,7 @@ CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '"'
 LINES TERMINATED BY '\n'
 IGNORE 1 LINES
-(customer_id, country_id, is_guest, email, phone);
+(customer_id, is_guest, email, phone);
 
 LOAD DATA LOCAL INFILE 'data/clean/products.csv'
 INTO TABLE products
@@ -140,7 +140,7 @@ CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '"'
 LINES TERMINATED BY '\n'
 IGNORE 1 LINES
-(invoice_no, customer_id, invoice_date, invoice_type, status, cancelled_at);
+(invoice_no, customer_id, country_id, invoice_date, invoice_type, status, cancelled_at);
 
 LOAD DATA LOCAL INFILE 'data/clean/invoice_lines.csv'
 INTO TABLE invoice_lines

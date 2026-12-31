@@ -57,8 +57,8 @@ parts.append(("2NF invoice_line", md(lines2)))
 
 # 3NF: product and customer split out
 prod = s.drop_duplicates("StockCode")[["StockCode", "Description"]]
-cust = s.drop_duplicates("Customer ID")[["Customer ID", "Country"]]
-inv3 = s.drop_duplicates("Invoice")[["Invoice", "InvoiceDate", "Customer ID"]]
+cust = s.drop_duplicates("Customer ID")[["Customer ID"]]
+inv3 = inv.copy()
 lines3 = s[["Invoice", "LineNo", "StockCode", "Quantity", "Price"]]
 parts.append(("3NF customer", md(cust)))
 parts.append(("3NF product", md(prod)))

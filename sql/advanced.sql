@@ -60,17 +60,15 @@ BEGIN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
     END IF;
 
-    IF (SELECT status FROM invoices WHERE invoice_no = OLD.invoice_no) = 'Completed' THEN
-        UPDATE inventory
-        SET quantity_on_hand = quantity_on_hand + OLD.quantity
-        WHERE stock_code = OLD.stock_code;
-    END IF;
-
-    IF (SELECT status FROM invoices WHERE invoice_no = NEW.invoice_no) = 'Completed' THEN
-        UPDATE inventory
-        SET quantity_on_hand = quantity_on_hand - NEW.quantity
-        WHERE stock_code = NEW.stock_code;
-    END IF;
+    UPDATE inventory
+    SET quantity_on_hand = quantity_on_hand
+        + CASE WHEN stock_code = OLD.stock_code
+                AND (SELECT status FROM invoices WHERE invoice_no = OLD.invoice_no) = 'Completed'
+               THEN OLD.quantity ELSE 0 END
+        - CASE WHEN stock_code = NEW.stock_code
+                AND (SELECT status FROM invoices WHERE invoice_no = NEW.invoice_no) = 'Completed'
+               THEN NEW.quantity ELSE 0 END
+    WHERE stock_code IN (OLD.stock_code, NEW.stock_code);
 END $$
 
 CREATE TRIGGER trg_invoice_lines_after_delete
@@ -156,10 +154,13 @@ CALL GetCustomerInvoiceHistory(12346);
 
 START TRANSACTION;
 
+SET @demo_country_id = (SELECT country_id FROM countries WHERE country_name = 'United Kingdom');
+
 SELECT 'before' AS moment, stock_code, quantity_on_hand
 FROM inventory WHERE stock_code IN ('85123A', '84879') ORDER BY stock_code;
 
-INSERT INTO invoices (invoice_no, customer_id, invoice_type) VALUES ('600001', 12346, 'Sale');
+INSERT INTO invoices (invoice_no, customer_id, country_id, invoice_type)
+VALUES ('600001', 12346, @demo_country_id, 'Sale');
 INSERT INTO invoice_lines (invoice_no, line_no, stock_code, quantity, unit_price) VALUES
     ('600001', 1, '85123A', 10, 3.19),
     ('600001', 2, '84879',  24, 1.83),
@@ -168,7 +169,8 @@ INSERT INTO invoice_lines (invoice_no, line_no, stock_code, quantity, unit_price
 SELECT 'after sale' AS moment, stock_code, quantity_on_hand
 FROM inventory WHERE stock_code IN ('85123A', '84879') ORDER BY stock_code;
 
-INSERT INTO invoices (invoice_no, customer_id, invoice_type) VALUES ('C600002', 12346, 'Return');
+INSERT INTO invoices (invoice_no, customer_id, country_id, invoice_type)
+VALUES ('C600002', 12346, @demo_country_id, 'Return');
 INSERT INTO invoice_lines (invoice_no, line_no, stock_code, quantity, unit_price) VALUES
     ('C600002', 1, '85123A', -2, 3.19);
 
@@ -187,7 +189,8 @@ FROM inventory WHERE stock_code IN ('85123A', '84879') ORDER BY stock_code;
 
 CALL GetCustomerInvoiceHistory(12346);
 
-INSERT INTO invoices (invoice_no, customer_id, invoice_type) VALUES ('600003', 12346, 'Sale');
+INSERT INTO invoices (invoice_no, customer_id, country_id, invoice_type)
+VALUES ('600003', 12346, @demo_country_id, 'Sale');
 CALL demo_try('oversell 5 x 23843 (0 in stock)',
     "INSERT INTO invoice_lines VALUES ('600003', 1, '23843', 5, 2.08)");
 CALL demo_try('negative quantity on a sale invoice',

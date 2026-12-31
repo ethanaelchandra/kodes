@@ -36,6 +36,9 @@ $MYSQL --local-infile=1 -t < sql/schema.sql > docs/results/schema_output.txt
 echo "4/6 installing the triggers and the stored procedure, with tests (advanced.sql)"
 $MYSQL -t kodes_retail < sql/advanced.sql > docs/results/advanced_output.txt
 
+bash tests/return_edits.sh $ARGS > docs/results/return_edits.txt
+
+$MYSQL -BN kodes_retail < tests/snapshot.sql > docs/results/baseline.txt
 echo "5/6 writing the backup (backup/kodes_retail_backup.sql and .sql.gz)"
 # mysqldump output is made portable:
 # - Definer clauses are removed, so it restores under any MySQL account
@@ -43,7 +46,7 @@ echo "5/6 writing the backup (backup/kodes_retail_backup.sql and .sql.gz)"
 # - MySQL 8 writes the phone check as regexp_like(), which MariaDB (XAMPP) lacks,
 #   so it is turned back into the REGEXP operator that both understand
 mysqldump $ARGS --default-character-set=utf8mb4 --single-transaction \
-          --routines --triggers --databases kodes_retail \
+          --no-tablespaces --routines --triggers --databases kodes_retail \
   | sed -E -e 's/DEFINER=`[^`]+`@`[^`]+`//g' \
            -e "s#/\\*!80016 DEFAULT ENCRYPTION='N' \\*/##" \
            -e "s/regexp_like\\(\`phone\`,(_utf8mb4'[^']*')\\)/(\`phone\` regexp \\1)/" \

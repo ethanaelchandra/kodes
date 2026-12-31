@@ -129,27 +129,19 @@ fixes.append({"fix": "c3", "rule": "invoice date set to the earliest timestamp o
               "invoices_changed": int(df.loc[dates != df["InvoiceDate"], "Invoice"].nunique())})
 df["InvoiceDate"] = dates
 
-# C4 (done before C5 so ties compare clean names). Standard country names
+# C4. standard country names
 fixes.append({"fix": "c4", "rule": "country labels standardised: " + ", ".join(f"{k} -> {v}" for k, v in COUNTRY_RENAMES.items()),
               "rows_changed": int(df["Country"].isin(COUNTRY_RENAMES).sum())})
 df["Country"] = df["Country"].replace(COUNTRY_RENAMES)
 
-# C5. Customer ID -> Country: 13 customers appear under two countries; keep the one with most invoices (tie: latest)
-reg = df[df["Customer ID"] != ""]
-inv_country = reg.drop_duplicates("Invoice")[["Invoice", "Customer ID", "Country", "InvoiceDate"]]
-cc = (inv_country.groupby(["Customer ID", "Country"])
-      .agg(invoices=("Invoice", "nunique"), last=("InvoiceDate", "max")).reset_index()
-      .sort_values(["Customer ID", "invoices", "last"], ascending=[True, False, False]))
-home = cc.drop_duplicates("Customer ID").set_index("Customer ID")["Country"]
-multi = cc.groupby("Customer ID").size()
-multi = multi[multi > 1].index
-registered = df["Customer ID"] != ""
-home_country = df.loc[registered, "Customer ID"].map(home)
-fixes.append({"fix": "c5", "rule": "customer country = country with the most invoices (tie: most recent)",
-              "customers_changed": int(len(multi)),
-              "rows_changed": int((df.loc[registered, "Country"] != home_country).sum()),
-              "details": cc[cc["Customer ID"].isin(multi)].assign(chosen=lambda x: x["Customer ID"].map(home)).to_dict(orient="records")})
-df.loc[registered, "Country"] = home_country
+# C5. preserve the country recorded on each invoice
+by_invoice = df.groupby("Invoice")["Country"].nunique()
+if not by_invoice.eq(1).all() or df["Country"].isna().any() or df["Country"].eq("").any():
+    raise ValueError("missing or conflicting invoice country")
+multi = df.loc[df["Customer ID"] != ""].groupby("Customer ID")["Country"].nunique()
+fixes.append({"fix": "c5", "rule": "verify one country per invoice and preserve changes between invoices",
+              "invoices_checked": len(by_invoice), "rows_changed": 0,
+              "customers_with_multiple_countries": int(multi.gt(1).sum())})
 
 # C6. StockCode -> Description: one canonical description per stock code (most frequent, tie: most recent)
 desc = (df.groupby(["StockCode", "Description"]).agg(n=("Invoice", "size"), last=("InvoiceDate", "max")).reset_index()

@@ -93,7 +93,7 @@ check(not wrong_sign.any(), f"Quantity must be negative on C credit notes and po
                             f"but {many(int(wrong_sign.sum()), 'row')} {'is' if int(wrong_sign.sum()) == 1 else 'are'} not"
                             + (f" (e.g. invoice {df.loc[wrong_sign, 'Invoice'].iloc[0]})" if wrong_sign.any() else ""))
 for lhs, rhs in [("Invoice", "InvoiceDate"), ("Invoice", "Customer ID"), ("Invoice", "Country"),
-                 ("Customer ID", "Country"), ("Customer ID", "IsGuest"), ("StockCode", "Description")]:
+                 ("Customer ID", "IsGuest"), ("StockCode", "Description")]:
     n = df.groupby(lhs)[rhs].nunique()
     bad = n[n > 1]
     check(bad.empty, f"{lhs} -> {rhs} must hold, but {many(len(bad), 'value')} of {lhs} "
@@ -120,10 +120,9 @@ countries = pd.DataFrame({"country_id": range(1, len(all_countries) + 1), "count
 countries["is_country"] = (~countries["country_name"].isin(NON_COUNTRY_LABELS)).astype(int)
 cid = dict(zip(countries.country_name, countries.country_id))
 
-# customers: registered customers and the guest accounts, each with its one country
-people = df.drop_duplicates("Customer ID")[["Customer ID", "Country", "IsGuest"]]
+# customers: registered customers and the guest accounts
+people = df.drop_duplicates("Customer ID")[["Customer ID", "IsGuest"]]
 customers = pd.DataFrame({"customer_id": people["Customer ID"].astype(int).values,
-                          "country_id": people["Country"].map(cid).values,
                           "is_guest": people["IsGuest"].astype(int).values})
 customers = customers.sort_values("customer_id").reset_index(drop=True)
 customers["email"] = None
@@ -164,6 +163,7 @@ inventory["reorder_level"] = inventory.stock_code.map(inv_stats["avg"]).fillna(0
 # invoices, in the order they first appear in the file
 invoices = (df.drop_duplicates("Invoice")[["Invoice", "Customer ID", "InvoiceDate", "invoice_type"]]
             .rename(columns={"Invoice": "invoice_no", "Customer ID": "customer_id", "InvoiceDate": "invoice_date"}))
+invoices.insert(2, "country_id", df.drop_duplicates("Invoice")["Country"].map(cid).values)
 invoices["status"] = "Completed"
 invoices["cancelled_at"] = None
 

@@ -20,7 +20,6 @@ TABLES = {
     ],
     "customers": [
         ("int", "customer_id", "PK", "auto_increment"),
-        ("smallint", "country_id", "FK", "not null"),
         ("boolean", "is_guest", "", "default false"),
         ("varchar(255)", "email", "UK", "null, format check"),
         ("varchar(20)", "phone", "", "null, format check"),
@@ -28,6 +27,7 @@ TABLES = {
     "invoices": [
         ("varchar(10)", "invoice_no", "PK", ""),
         ("int", "customer_id", "FK", "not null"),
+        ("smallint", "country_id", "FK", "not null"),
         ("datetime", "invoice_date", "", "default now"),
         ("varchar(10)", "invoice_type", "", "Sale | Return"),
         ("varchar(10)", "status", "", "Completed | Cancelled"),
@@ -53,7 +53,7 @@ TABLES = {
         ("decimal(10,3)", "unit_price", "", "price paid, >= 0"),
     ],
 }
-GRID = [["countries", "customers", "invoices"], ["inventory", "products", "invoice_lines"]]
+GRID = [["countries", "invoices", "customers"], ["inventory", "products", "invoice_lines"]]
 
 CW = 6.9          # Average character width at 12.5px
 ROW, HEAD, PAD = 24, 30, 9
@@ -108,7 +108,7 @@ for t, rows in TABLES.items():
 # Relationships: (parent, child, parent end, child end)
 #   one = exactly one (||), many0 = zero or many (o<), many1 = one or many (|<), one0 = zero or one (o|)
 RELS = [
-    ("countries", "customers", "one", "many0"),
+    ("countries", "invoices", "one", "many0"),
     ("customers", "invoices", "one", "many0"),
     ("invoices", "invoice_lines", "one", "many1"),
     ("products", "invoice_lines", "one", "many0"),
@@ -154,7 +154,11 @@ for parent, child, pend, cend in RELS:
     else:  # Same column: vertical line
         x = px + pw / 2
         a, b, da, db = (x, py + ph), (x, cy_), (0, 1), (0, -1)
-    svg.append(f'<line class="r" x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}"/>')
+        b = (cx_ + cw_ / 2, cy_)
+        mid = cy_ - GAP_Y / 2
+        svg.append(f'<path class="r" fill="none" d="M{x} {a[1]} V{mid} H{b[0]} V{b[1]}"/>')
+    if da[1] == 0:
+        svg.append(f'<line class="r" x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}"/>')
     svg += marker(a[0], a[1], da[0], da[1], pend)
     svg += marker(b[0], b[1], db[0], db[1], cend)
 

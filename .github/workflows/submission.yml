@@ -1,0 +1,49 @@
+name: verify submission
+on:
+  push:
+    branches: [submission/invoice-country-1231]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MYSQL_PWD: root
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: |
+          sudo systemctl start mysql
+          python -m pip install pandas==2.2.3 cairosvg
+          bash run_all.sh
+          python -c "import cairosvg; cairosvg.svg2png(url='docs/erd.svg',write_to='docs/erd.png',scale=2)"
+          grep '411904.37' docs/results/queries_output.txt
+          cat docs/results/baseline.txt
+      - name: restore both files on mysql
+        run: |
+          set -eo pipefail
+          source tests/restore.sh
+          verify mysql -uroot
+      - name: restore both files on mariadb
+        run: |
+          set -eo pipefail
+          docker run -d --name maria -e MARIADB_ROOT_PASSWORD=root mariadb:10.11
+          for i in {1..90}; do
+            if docker exec maria mariadb -h127.0.0.1 -uroot -proot -e 'select 1' 2>/dev/null; then break; fi
+            sleep 1
+          done
+          source tests/restore.sh
+          verify docker exec -i maria mariadb -uroot -proot
+      - name: record verified outputs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if test -d docs/screenshots; then
+            mkdir -p docs/history
+            git mv docs/screenshots docs/history/dec21
+          fi
+          git add data/clean data/profile docs backup
+          git diff --cached --stat
+          git commit -m "Regenerate invoice-country data, diagrams, results and tested backups"
+          git push origin HEAD:submission/invoice-country-1231

@@ -78,8 +78,7 @@ FROM (
         GROUP BY invoice_no
      ) AS t
 JOIN invoices  AS i  ON i.invoice_no   = t.invoice_no
-JOIN customers AS c  ON c.customer_id  = i.customer_id
-JOIN countries AS co ON co.country_id  = c.country_id
+JOIN countries AS co ON co.country_id  = i.country_id
 WHERE i.status = 'Completed'
 GROUP BY co.country_id, co.country_name
 ORDER BY total_revenue DESC;
@@ -95,7 +94,7 @@ FROM (
      ) AS per_customer;
 
 SELECT c.customer_id,
-       co.country_name             AS country,
+       s.invoice_countries,
        c.email,
        c.phone,
        s.invoice_count,
@@ -103,14 +102,15 @@ SELECT c.customer_id,
        s.last_purchase,
        ROUND(s.total_spend, 2)     AS total_spend
 FROM customers AS c
-JOIN countries AS co ON co.country_id = c.country_id
 JOIN (
         SELECT i.customer_id,
+               GROUP_CONCAT(DISTINCT co.country_name ORDER BY co.country_name SEPARATOR ', ') AS invoice_countries,
                COUNT(CASE WHEN i.invoice_type = 'Sale' THEN 1 END) AS invoice_count,
                MIN(CASE WHEN i.invoice_type = 'Sale' THEN i.invoice_date END) AS first_purchase,
                MAX(CASE WHEN i.invoice_type = 'Sale' THEN i.invoice_date END) AS last_purchase,
                SUM(t.invoice_value)                                AS total_spend
         FROM invoices AS i
+        JOIN countries AS co ON co.country_id = i.country_id
         JOIN (
                 SELECT invoice_no, SUM(quantity * unit_price) AS invoice_value
                 FROM invoice_lines
@@ -140,10 +140,9 @@ SELECT p.stock_code,
        COUNT(*)                                                              AS buyer_countries,
        GROUP_CONCAT(co.country_name ORDER BY co.country_name SEPARATOR ', ') AS bought_in
 FROM (
-        SELECT DISTINCT l.stock_code, c.country_id
+        SELECT DISTINCT l.stock_code, i.country_id
         FROM invoices      AS i
         JOIN invoice_lines AS l ON l.invoice_no  = i.invoice_no
-        JOIN customers     AS c ON c.customer_id = i.customer_id
         WHERE i.invoice_type = 'Sale'
           AND i.status       = 'Completed'
      ) AS pc
@@ -155,8 +154,7 @@ WHERE p.is_stock_item = TRUE
         SELECT l2.stock_code
         FROM invoice_lines AS l2
         JOIN invoices      AS i2  ON i2.invoice_no  = l2.invoice_no
-        JOIN customers     AS c2  ON c2.customer_id = i2.customer_id
-        JOIN countries     AS co2 ON co2.country_id = c2.country_id
+        JOIN countries     AS co2 ON co2.country_id = i2.country_id
         WHERE co2.country_name = 'Germany'
           AND i2.invoice_type  = 'Sale'
           AND i2.status        = 'Completed'
@@ -164,3 +162,50 @@ WHERE p.is_stock_item = TRUE
 GROUP BY p.stock_code, p.description
 HAVING COUNT(*) >= 2
 ORDER BY buyer_countries DESC, p.stock_code;
+#!/usr/bin/env bash
+# run against a disposable copy of the clean kodes backup, before queries.sql.
+# example: bash tests/return_edits.sh -u root -p
+set -euo pipefail
+
+actual=$(mysql --batch --skip-column-names "$@" kodes_retail <<'SQL'
+START TRANSACTION;
+
+SELECT COUNT(*), COUNT(DISTINCT l.stock_code)
+FROM invoice_lines AS l
+JOIN invoices AS i ON i.invoice_no = l.invoice_no
+JOIN inventory AS v ON v.stock_code = l.stock_code
+WHERE i.invoice_type = 'Return' AND i.status = 'Completed'
+  AND v.quantity_on_hand + l.quantity < 0;
+
+SELECT l.quantity, l.unit_price, v.quantity_on_hand
+FROM invoice_lines AS l JOIN inventory AS v ON v.stock_code = l.stock_code
+WHERE l.invoice_no = 'C489504' AND l.line_no = 1 AND l.stock_code = '85083';
+
+UPDATE invoice_lines SET unit_price = unit_price + 0.001
+WHERE invoice_no = 'C489504' AND line_no = 1 AND stock_code = '85083';
+SELECT l.quantity, l.unit_price, v.quantity_on_hand
+FROM invoice_lines AS l JOIN inventory AS v ON v.stock_code = l.stock_code
+WHERE l.invoice_no = 'C489504' AND l.line_no = 1;
+
+UPDATE invoice_lines SET quantity = -7
+WHERE invoice_no = 'C489504' AND line_no = 1 AND stock_code = '85083';
+SELECT quantity_on_hand FROM inventory WHERE stock_code = '85083';
+
+UPDATE invoice_lines SET quantity = -6
+WHERE invoice_no = 'C489504' AND line_no = 1 AND stock_code = '85083';
+SELECT quantity_on_hand FROM inventory WHERE stock_code = '85083';
+
+ROLLBACK;
+
+SELECT l.quantity, l.unit_price, v.quantity_on_hand
+FROM invoice_lines AS l JOIN inventory AS v ON v.stock_code = l.stock_code
+WHERE l.invoice_no = 'C489504' AND l.line_no = 1 AND l.stock_code = '85083';
+SQL
+)
+
+expected=$'60\t46\n-6\t2.550\t0\n-6\t2.551\t0\n1\n0\n-6\t2.550\t0'
+if [[ "$actual" != "$expected" ]]; then
+    printf 'unexpected result on the clean snapshot\nexpected\n%s\nreceived\n%s\n' "$expected" "$actual" >&2
+    exit 1
+fi
+printf 'passed. price edits preserved stock, quantity edits changed stock by one unit and rollback restored the original values.\n'
