@@ -1,9 +1,10 @@
 name: verify submission
 on:
+  workflow_dispatch:
   push:
-    branches: [submission/invoice-country-1231]
+    branches: [submission/check-downloads-1231]
 permissions:
-  contents: write
+  contents: read
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -12,13 +13,10 @@ jobs:
       MYSQL_PWD: root
     steps:
       - uses: actions/checkout@v4
-      - name: build
+      - name: check downloaded files
         run: |
           sudo systemctl start mysql
-          python -m pip install pandas==2.2.3 cairosvg
-          bash run_all.sh
-          python -c "import cairosvg; cairosvg.svg2png(url='docs/erd.svg',write_to='docs/erd.png',scale=2)"
-          grep '411904.37' docs/results/queries_output.txt
+          sha256sum backup/kodes_retail_backup.sql*
           cat docs/results/baseline.txt
       - name: restore both files on mysql
         run: |
@@ -26,10 +24,13 @@ jobs:
           source tests/restore.sh
           : > docs/results/recovery.txt
           verify mysql -uroot
+          bash tests/return_edits.sh -uroot
+          mysql -uroot -t < sql/queries.sql > /tmp/mysql-results
+          grep '411904.37' /tmp/mysql-results
       - name: restore both files on mariadb
         run: |
           set -eo pipefail
-          docker run -d --name maria -e MARIADB_ROOT_PASSWORD=root mariadb:10.11
+          docker run -d -v "$PWD/data:/data:ro" -w / --name maria -e MARIADB_ROOT_PASSWORD=root mariadb:10.11
           for i in {1..90}; do
             if docker exec maria mariadb -h127.0.0.1 -uroot -proot -e 'select 1' 2>/dev/null; then break; fi
             sleep 1
@@ -38,15 +39,13 @@ jobs:
           verify docker exec -i maria mariadb -uroot -proot
           docker exec -i maria mariadb -uroot -proot -t < sql/queries.sql > /tmp/maria-results
           grep '411904.37' /tmp/maria-results
-      - name: record verified outputs
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if test -d docs/screenshots; then
-            mkdir -p docs/history
-            git mv docs/screenshots docs/history/dec21
-          fi
-          git add data/clean data/profile docs backup
-          git diff --cached --stat
-          git commit -m "Regenerate invoice-country data, diagrams, results and tested backups"
-          git push origin HEAD:submission/invoice-country-1231
+          docker exec -i maria mariadb -uroot -proot -e 'SET GLOBAL local_infile=1'
+          docker exec -i maria mariadb --local-infile=1 -uroot -proot < sql/schema.sql
+          docker exec -i maria mariadb -uroot -proot < sql/advanced.sql
+          docker exec -i maria mariadb -uroot -proot -BN kodes_retail < tests/snapshot.sql > /tmp/maria-build
+          diff -u docs/results/baseline.txt /tmp/maria-build
+          mysql() { docker exec -i maria mariadb -uroot -proot "$@"; }
+          export -f mysql
+          bash tests/return_edits.sh
+          docker exec -i maria mariadb -uroot -proot -t < sql/queries.sql > /tmp/maria-rebuilt
+          grep '411904.37' /tmp/maria-rebuilt
