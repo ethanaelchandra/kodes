@@ -38,13 +38,15 @@ DROP TEMPORARY TABLE q1_old_prices;
 
 SET @invoice_to_cancel = _utf8mb4'581587' COLLATE utf8mb4_unicode_ci;
 
-SELECT i.invoice_no, i.customer_id, i.invoice_date, i.invoice_type, i.status, i.cancelled_at,
+SELECT i.invoice_no, i.customer_id, i.invoice_date,
+       i.invoice_type, i.status, i.cancelled_at,
        COUNT(l.line_no) AS line_count,
        ROUND(SUM(l.quantity * l.unit_price), 2) AS invoice_value
 FROM invoices AS i
 JOIN invoice_lines AS l ON l.invoice_no = i.invoice_no
 WHERE i.invoice_no = @invoice_to_cancel
-GROUP BY i.invoice_no, i.customer_id, i.invoice_date, i.invoice_type, i.status, i.cancelled_at;
+GROUP BY i.invoice_no, i.customer_id, i.invoice_date,
+         i.invoice_type, i.status, i.cancelled_at;
 
 START TRANSACTION;
 
@@ -59,24 +61,28 @@ SELECT ROW_COUNT() AS invoices_cancelled;
 
 COMMIT;
 
-SELECT i.invoice_no, i.customer_id, i.invoice_date, i.invoice_type, i.status, i.cancelled_at,
+SELECT i.invoice_no, i.customer_id, i.invoice_date,
+       i.invoice_type, i.status, i.cancelled_at,
        COUNT(l.line_no) AS line_count,
        ROUND(SUM(l.quantity * l.unit_price), 2) AS invoice_value
 FROM invoices AS i
 JOIN invoice_lines AS l ON l.invoice_no = i.invoice_no
 WHERE i.invoice_no = @invoice_to_cancel
-GROUP BY i.invoice_no, i.customer_id, i.invoice_date, i.invoice_type, i.status, i.cancelled_at;
+GROUP BY i.invoice_no, i.customer_id, i.invoice_date,
+         i.invoice_type, i.status, i.cancelled_at;
 
 SELECT co.country_name AS country,
        COUNT(CASE WHEN i.invoice_type = 'Sale' THEN 1 END) AS completed_invoices,
-       ROUND(SUM(CASE WHEN i.invoice_type = 'Sale' THEN t.invoice_value ELSE 0 END), 2) AS gross_sales,
-       ROUND(SUM(CASE WHEN i.invoice_type = 'Return' THEN t.invoice_value ELSE 0 END), 2) AS returns_value,
+       ROUND(SUM(CASE WHEN i.invoice_type = 'Sale'
+                      THEN t.invoice_value ELSE 0 END), 2) AS gross_sales,
+       ROUND(SUM(CASE WHEN i.invoice_type = 'Return'
+                      THEN t.invoice_value ELSE 0 END), 2) AS returns_value,
        ROUND(SUM(t.invoice_value), 2) AS total_revenue
 FROM (
-        SELECT invoice_no, SUM(quantity * unit_price) AS invoice_value
-        FROM invoice_lines
-        GROUP BY invoice_no
-     ) AS t
+    SELECT invoice_no, SUM(quantity * unit_price) AS invoice_value
+    FROM invoice_lines
+    GROUP BY invoice_no
+) AS t
 JOIN invoices  AS i  ON i.invoice_no  = t.invoice_no
 JOIN countries AS co ON co.country_id = i.country_id
 WHERE i.status = 'Completed'
@@ -85,13 +91,15 @@ ORDER BY total_revenue DESC;
 
 SELECT ROUND(AVG(per_customer.total_spend), 2) AS average_customer_spend
 FROM (
-        SELECT c.customer_id, COALESCE(SUM(l.quantity * l.unit_price), 0) AS total_spend
-        FROM customers AS c
-        LEFT JOIN invoices      AS i ON i.customer_id = c.customer_id AND i.status = 'Completed'
-        LEFT JOIN invoice_lines AS l ON l.invoice_no  = i.invoice_no
-        WHERE c.is_guest = FALSE
-        GROUP BY c.customer_id
-     ) AS per_customer;
+    SELECT c.customer_id,
+           COALESCE(SUM(l.quantity * l.unit_price), 0) AS total_spend
+    FROM customers AS c
+    LEFT JOIN invoices      AS i ON i.customer_id = c.customer_id
+                                AND i.status = 'Completed'
+    LEFT JOIN invoice_lines AS l ON l.invoice_no = i.invoice_no
+    WHERE c.is_guest = FALSE
+    GROUP BY c.customer_id
+) AS per_customer;
 
 SELECT c.customer_id,
        s.invoice_countries,
@@ -103,62 +111,68 @@ SELECT c.customer_id,
        ROUND(s.total_spend, 2) AS total_spend
 FROM customers AS c
 JOIN (
-        SELECT i.customer_id,
-               GROUP_CONCAT(DISTINCT co.country_name ORDER BY co.country_name SEPARATOR ', ') AS invoice_countries,
-               COUNT(CASE WHEN i.invoice_type = 'Sale' THEN 1 END) AS invoice_count,
-               MIN(CASE WHEN i.invoice_type = 'Sale' THEN i.invoice_date END) AS first_purchase,
-               MAX(CASE WHEN i.invoice_type = 'Sale' THEN i.invoice_date END) AS last_purchase,
-               SUM(t.invoice_value) AS total_spend
-        FROM invoices AS i
-        JOIN countries AS co ON co.country_id = i.country_id
-        JOIN (
-                SELECT invoice_no, SUM(quantity * unit_price) AS invoice_value
-                FROM invoice_lines
-                GROUP BY invoice_no
-             ) AS t ON t.invoice_no = i.invoice_no
-        WHERE i.status = 'Completed'
-        GROUP BY i.customer_id
-     ) AS s ON s.customer_id = c.customer_id
+    SELECT i.customer_id,
+           GROUP_CONCAT(DISTINCT co.country_name
+                        ORDER BY co.country_name
+                        SEPARATOR ', ') AS invoice_countries,
+           COUNT(CASE WHEN i.invoice_type = 'Sale' THEN 1 END) AS invoice_count,
+           MIN(CASE WHEN i.invoice_type = 'Sale'
+                    THEN i.invoice_date END) AS first_purchase,
+           MAX(CASE WHEN i.invoice_type = 'Sale'
+                    THEN i.invoice_date END) AS last_purchase,
+           SUM(t.invoice_value) AS total_spend
+    FROM invoices AS i
+    JOIN countries AS co ON co.country_id = i.country_id
+    JOIN (
+        SELECT invoice_no, SUM(quantity * unit_price) AS invoice_value
+        FROM invoice_lines
+        GROUP BY invoice_no
+    ) AS t ON t.invoice_no = i.invoice_no
+    WHERE i.status = 'Completed'
+    GROUP BY i.customer_id
+) AS s ON s.customer_id = c.customer_id
 WHERE c.is_guest = FALSE
   AND s.total_spend > (
-        SELECT AVG(per_customer.total_spend)
-        FROM (
-                SELECT c2.customer_id,
-                       COALESCE(SUM(l2.quantity * l2.unit_price), 0) AS total_spend
-                FROM customers AS c2
-                LEFT JOIN invoices      AS i2 ON i2.customer_id = c2.customer_id
-                                             AND i2.status = 'Completed'
-                LEFT JOIN invoice_lines AS l2 ON l2.invoice_no = i2.invoice_no
-                WHERE c2.is_guest = FALSE
-                GROUP BY c2.customer_id
-             ) AS per_customer
-      )
+    SELECT AVG(per_customer.total_spend)
+    FROM (
+        SELECT c2.customer_id,
+               COALESCE(SUM(l2.quantity * l2.unit_price), 0) AS total_spend
+        FROM customers AS c2
+        LEFT JOIN invoices      AS i2 ON i2.customer_id = c2.customer_id
+                                     AND i2.status = 'Completed'
+        LEFT JOIN invoice_lines AS l2 ON l2.invoice_no = i2.invoice_no
+        WHERE c2.is_guest = FALSE
+        GROUP BY c2.customer_id
+    ) AS per_customer
+  )
 ORDER BY s.total_spend DESC, c.customer_id;
 
 SELECT p.stock_code,
        p.description,
        COUNT(*) AS buyer_countries,
-       GROUP_CONCAT(co.country_name ORDER BY co.country_name SEPARATOR ', ') AS bought_in
+       GROUP_CONCAT(co.country_name
+                    ORDER BY co.country_name
+                    SEPARATOR ', ') AS bought_in
 FROM (
-        SELECT DISTINCT l.stock_code, i.country_id
-        FROM invoices      AS i
-        JOIN invoice_lines AS l ON l.invoice_no  = i.invoice_no
-        WHERE i.invoice_type = 'Sale'
-          AND i.status       = 'Completed'
-     ) AS pc
+    SELECT DISTINCT l.stock_code, i.country_id
+    FROM invoices      AS i
+    JOIN invoice_lines AS l ON l.invoice_no = i.invoice_no
+    WHERE i.invoice_type = 'Sale'
+      AND i.status       = 'Completed'
+) AS pc
 JOIN products  AS p  ON p.stock_code  = pc.stock_code
 JOIN countries AS co ON co.country_id = pc.country_id
 WHERE p.is_stock_item = TRUE
   AND co.is_country   = TRUE
   AND p.stock_code NOT IN (
-        SELECT l2.stock_code
-        FROM invoice_lines AS l2
-        JOIN invoices      AS i2  ON i2.invoice_no  = l2.invoice_no
-        JOIN countries     AS co2 ON co2.country_id = i2.country_id
-        WHERE co2.country_name = 'Germany'
-          AND i2.invoice_type  = 'Sale'
-          AND i2.status        = 'Completed'
-      )
+    SELECT l2.stock_code
+    FROM invoice_lines AS l2
+    JOIN invoices      AS i2  ON i2.invoice_no  = l2.invoice_no
+    JOIN countries     AS co2 ON co2.country_id = i2.country_id
+    WHERE co2.country_name = 'Germany'
+      AND i2.invoice_type  = 'Sale'
+      AND i2.status        = 'Completed'
+  )
 GROUP BY p.stock_code, p.description
 HAVING COUNT(*) >= 2
 ORDER BY buyer_countries DESC, p.stock_code;

@@ -11,21 +11,23 @@ CREATE TABLE countries (
     country_name  VARCHAR(60)       NOT NULL,
     is_country    BOOLEAN           NOT NULL DEFAULT TRUE,
 
-    CONSTRAINT pk_countries      PRIMARY KEY (country_id),
-    CONSTRAINT uq_countries_name UNIQUE (country_name),
+    CONSTRAINT pk_countries       PRIMARY KEY (country_id),
+    CONSTRAINT uq_countries_name  UNIQUE (country_name),
     CONSTRAINT chk_countries_name CHECK (CHAR_LENGTH(TRIM(country_name)) > 0)
 ) ENGINE = InnoDB;
 
 CREATE TABLE customers (
-    customer_id  INT UNSIGNED      NOT NULL AUTO_INCREMENT,
-    is_guest     BOOLEAN           NOT NULL DEFAULT FALSE,
-    email        VARCHAR(255)      NULL,
-    phone        VARCHAR(20)       NULL,
+    customer_id  INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    is_guest     BOOLEAN      NOT NULL DEFAULT FALSE,
+    email        VARCHAR(255) NULL,
+    phone        VARCHAR(20)  NULL,
 
     CONSTRAINT pk_customers       PRIMARY KEY (customer_id),
     CONSTRAINT uq_customers_email UNIQUE (email),
-    CONSTRAINT chk_customers_email CHECK (email IS NULL OR email LIKE '%_@_%._%'),
-    CONSTRAINT chk_customers_phone CHECK (phone IS NULL OR phone REGEXP '^[+]?[0-9 ()-]{6,20}$')
+    CONSTRAINT chk_customers_email
+        CHECK (email IS NULL OR email LIKE '%_@_%._%'),
+    CONSTRAINT chk_customers_phone
+        CHECK (phone IS NULL OR phone REGEXP '^[+]?[0-9 ()-]{6,20}$')
 ) ENGINE = InnoDB;
 
 CREATE TABLE products (
@@ -34,9 +36,10 @@ CREATE TABLE products (
     unit_price     DECIMAL(10,2) NOT NULL DEFAULT 0.00,
     is_stock_item  BOOLEAN       NOT NULL DEFAULT TRUE,
 
-    CONSTRAINT pk_products             PRIMARY KEY (stock_code),
-    CONSTRAINT chk_products_price      CHECK (unit_price >= 0),
-    CONSTRAINT chk_products_description CHECK (CHAR_LENGTH(TRIM(description)) > 0)
+    CONSTRAINT pk_products        PRIMARY KEY (stock_code),
+    CONSTRAINT chk_products_price CHECK (unit_price >= 0),
+    CONSTRAINT chk_products_description
+        CHECK (CHAR_LENGTH(TRIM(description)) > 0)
 ) ENGINE = InnoDB;
 
 CREATE TABLE inventory (
@@ -56,13 +59,13 @@ CREATE TABLE inventory (
 ) ENGINE = InnoDB;
 
 CREATE TABLE invoices (
-    invoice_no    VARCHAR(10)  NOT NULL,
-    customer_id   INT UNSIGNED NOT NULL,
+    invoice_no    VARCHAR(10)       NOT NULL,
+    customer_id   INT UNSIGNED      NOT NULL,
     country_id    SMALLINT UNSIGNED NOT NULL,
-    invoice_date  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    invoice_type  VARCHAR(10)  COLLATE utf8mb4_bin NOT NULL DEFAULT 'Sale',
-    status        VARCHAR(10)  COLLATE utf8mb4_bin NOT NULL DEFAULT 'Completed',
-    cancelled_at  DATETIME     NULL,
+    invoice_date  DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    invoice_type  VARCHAR(10) COLLATE utf8mb4_bin NOT NULL DEFAULT 'Sale',
+    status        VARCHAR(10) COLLATE utf8mb4_bin NOT NULL DEFAULT 'Completed',
+    cancelled_at  DATETIME          NULL,
 
     CONSTRAINT pk_invoices PRIMARY KEY (invoice_no),
     CONSTRAINT fk_invoices_customer FOREIGN KEY (customer_id)
@@ -75,8 +78,10 @@ CREATE TABLE invoices (
         ON DELETE RESTRICT,
     CONSTRAINT chk_invoices_type   CHECK (invoice_type IN ('Sale', 'Return')),
     CONSTRAINT chk_invoices_status CHECK (status IN ('Completed', 'Cancelled')),
-    CONSTRAINT chk_invoices_cancelled_at CHECK ((status = 'Cancelled') = (cancelled_at IS NOT NULL)),
-    CONSTRAINT chk_invoices_cancel_order CHECK (cancelled_at IS NULL OR cancelled_at >= invoice_date)
+    CONSTRAINT chk_invoices_cancelled_at
+        CHECK ((status = 'Cancelled') = (cancelled_at IS NOT NULL)),
+    CONSTRAINT chk_invoices_cancel_order
+        CHECK (cancelled_at IS NULL OR cancelled_at >= invoice_date)
 ) ENGINE = InnoDB;
 
 CREATE INDEX idx_invoices_date ON invoices (invoice_date);
@@ -140,7 +145,8 @@ CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '"'
 LINES TERMINATED BY '\n'
 IGNORE 1 LINES
-(invoice_no, customer_id, country_id, invoice_date, invoice_type, status, cancelled_at);
+(invoice_no, customer_id, country_id, invoice_date,
+ invoice_type, status, cancelled_at);
 
 LOAD DATA LOCAL INFILE 'data/clean/invoice_lines.csv'
 INTO TABLE invoice_lines
