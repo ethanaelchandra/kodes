@@ -22,7 +22,7 @@
       "IsGuest"
     ],
     "registered_customers": 5923,
-    "guest_accounts": 15,
+    "guest_invoices": 3455,
     "stock_codes": 4753,
     "countries": 43,
     "zero_price_lines_kept": 68,
@@ -185,7 +185,7 @@
     },
     {
       "fix": "c5",
-      "rule": "verify one country per invoice and preserve changes between invoices",
+      "rule": "one country per invoice checked, kept as recorded",
       "invoices_checked": 48235,
       "rows_changed": 0,
       "customers_with_multiple_countries": 12
@@ -198,9 +198,9 @@
     },
     {
       "fix": "c7",
-      "rule": "rows without Customer ID assigned to a guest account per country (ids 1..15)",
+      "rule": "rows without Customer ID assigned to the guest account (id 1)",
       "rows_changed": 229158,
-      "guest_accounts": 15
+      "invoices_changed": 3455
     }
   ],
   "rejected_by_reason": {
@@ -208,23 +208,6 @@
     "zero-price line with no customer (warehouse stock adjustment, not a sale)": 5943,
     "internal bookkeeping or test entry, not a customer transaction": 145,
     "quantity sign does not match the document type": 1
-  },
-  "guest_accounts": {
-    "1": "Bahrain",
-    "2": "Bermuda",
-    "3": "France",
-    "4": "Hong Kong",
-    "5": "Ireland",
-    "6": "Israel",
-    "7": "Lebanon",
-    "8": "Nigeria",
-    "9": "Portugal",
-    "10": "South Africa",
-    "11": "Sweden",
-    "12": "Switzerland",
-    "13": "United Arab Emirates",
-    "14": "United Kingdom",
-    "15": "Unspecified"
   },
   "lines_identical_except_line_no": [
     {

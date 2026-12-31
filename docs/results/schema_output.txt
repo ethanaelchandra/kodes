@@ -12,7 +12,7 @@
 | table_name    | row_count |
 +---------------+-----------+
 | countries     |        43 |
-| customers     |      5938 |
+| customers     |      5924 |
 | products      |      4753 |
 | inventory     |      4737 |
 | invoices      |     48235 |

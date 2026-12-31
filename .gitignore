@@ -1,4 +1,4 @@
-# the uncompressed raw csv is 95 mb; the repo keeps the gzipped copy instead
+# The uncompressed raw CSV is 95 MB; the repository keeps the gzipped copy instead
 data/raw/online_retail_data.csv
 __pycache__/
 *.pyc

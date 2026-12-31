@@ -1,0 +1,68 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mysql:
+    name: MySQL 8.0, restore and full rebuild
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      MYSQL_PWD: root
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the backup files
+        run: sha256sum -c backup/SHA256SUMS
+      - name: Start MySQL
+        run: |
+          sudo systemctl start mysql
+          mysql -u root -e 'SELECT VERSION()'
+      - name: Restore the backups, test the triggers, run the queries
+        run: |
+          bash tests/restore.sh mysql -u root
+          bash tests/triggers.sh mysql -u root
+          bash tests/queries.sh mysql -u root
+      - name: Rebuild everything from the raw CSV
+        run: |
+          python3 -m pip install --quiet pandas==2.2.3
+          ./run_all.sh
+          git diff --exit-code -- data/clean/*.csv data/clean/*.json data/profile docs/erd.svg \
+            docs/normalization_samples.md docs/results/baseline.txt docs/results/checksums.txt \
+            docs/results/cleaning_output.txt docs/results/build_tables_output.txt \
+            docs/results/schema_output.txt docs/results/trigger_tests.txt
+
+  mariadb:
+    name: MariaDB ${{ matrix.version }}, restore and import
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["10.4", "10.11"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start MariaDB with XAMPP's 1 MB packet limit
+        run: |
+          docker run -d --name maria -v "$PWD/data:/data:ro" -w / -e MARIADB_ROOT_PASSWORD=root \
+            mariadb:${{ matrix.version }} --max-allowed-packet=1M --local-infile=1
+          for i in {1..90}; do
+            docker exec maria mysql -h127.0.0.1 -uroot -proot -e 'SELECT VERSION()' 2>/dev/null && break
+            sleep 1
+          done
+      - name: Restore the backups, test the triggers, run the queries
+        run: |
+          bash tests/restore.sh docker exec -i maria mysql -uroot -proot
+          bash tests/triggers.sh docker exec -i maria mysql -uroot -proot
+          bash tests/queries.sh docker exec -i maria mysql -uroot -proot
+      - name: Import the CSV files with schema.sql and install advanced.sql
+        run: |
+          docker exec -i maria mysql --local-infile=1 -uroot -proot < sql/schema.sql
+          docker exec -i maria mysql -uroot -proot kodes_retail < sql/advanced.sql
+          docker exec -i maria mysql -uroot -proot -BN kodes_retail < tests/snapshot.sql | diff -u docs/results/baseline.txt -
